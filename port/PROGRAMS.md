@@ -455,7 +455,10 @@ port's own, STATUS.md section 3). Each setting below keeps the PC's name, values
   heavy swings, `holdstomp` and `swapattack`).
 * The port's own: Infinite Stamina (on by default: the run count never builds up, so the third pace
   stays open and James never stops to pant, `move.c`) and Infinite Ammo (off: a shot leaves the
-  round in the gun, `combat.c` `fire`) on the Game tab; the hardware profile's Quality, Frame Rate,
+  round in the gun, `combat.c` `fire`) and Never Die (off: blows and holds still take health, but the
+  last one leaves James at 1 instead of starting his dying motion, so there is no game over,
+  `combat.c` `combat_damage_james`, `combat_hold_damage`) on the Cheats tab with the other cheats
+  (`UI.md` "Cheats"), Infinite Stamina on the Game tab; the hardware profile's Quality, Frame Rate,
   Hardware and Layout (`profile.c`) on the System tab.
 * The brightness screen (0x466c30): "Adjust until vertical lines appear faint." at (25, 100),
   twenty vertical lines 20 apart from y 176 to 406 whose alpha is the level times 12, and "Level n"

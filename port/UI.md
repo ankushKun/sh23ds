@@ -130,6 +130,29 @@ One table in `optmenu.c` (`SETTINGS`) holds each setting: tab, field, values, wh
 each value does, its drawing, and when it is dim or noted. Adding a setting is one entry there and,
 for a new field, one `options.txt` key.
 
+### Cheats
+
+A sixth tab for testing, the port's own (no PC counterpart), hidden until the Konami code is entered
+on the title menu: Up, Up, Down, Down, Left, Right, Left, Right, B, A (D-pad or Circle Pad). Once the
+eight directions are in, B and A are kept from the menu so the code's last two presses don't act on it
+(`main.c` `konami_filter`). The code plays the dog key's pickup jingle (SE 17008) and writes
+`cheats 1` to `options.txt`, so the tab stays from then on. Infinite Stamina stays on the Game tab as an
+everyday setting; the tab holds:
+
+* Infinite Ammo and Never Die, the settings.
+* Give All Weapons (pause menu only): the plank, handgun, shotgun, rifle, steel pipe, great knife,
+  chainsaw and hyper spray, four pickups' worth of each ammunition, and each weapon's pickup flag set so
+  the one lying in the world is gone (`main.c` `CHEAT_WEAPONS_JAMES`). In Born From a Wish, Maria's
+  weapons.
+* Story Point: eleven saves along the story, loaded from the title or the pause menu in place of the
+  game now. They are the playtest chain's saves (`tests/playtest/run_chain.sh`), each with the flags
+  and items the story gives up to there, stored in `cheatsaves.c` (written by `tools/cheat_saves.py`).
+* Ending (pause menu only, not in Born From a Wish): Leave, Maria, In Water and Rebirth override the
+  ending decision (`prog_hotel.c` `s44_ending_decision`) until the game is turned off. Rebirth also
+  gives the four ritual items, Dog the dog key and the flag its door needs, UFO the blue gem and its
+  two earlier sightings; each item's pickup flag is set so it can't be taken twice. Items go with
+  the game they are given in, so load a story point first and set the ending after.
+
 ## The explainer
 
 The top screen explains the chosen setting (`optmenu.c` `explain`, `figures.c`):

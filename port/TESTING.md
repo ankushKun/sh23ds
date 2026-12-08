@@ -70,6 +70,11 @@ Each chapter loads the save the previous one made (`pt save` / `pt load`, kept o
 (an APFS clone, `cp -c -R`, costs no space) and the saves its scripts load. The logs and
 `walk_summary.txt` are shared by every slot, so a run on another slot overwrites them.
 
+The Cheats tab's story points (`UI.md` "Cheats") are the chain's saves `c01`..`c10`. After a change to
+the save layout (`main.c` `SaveFile`) or to the chain's scripts, run the chain with `SLOT=chain`
+(`.lr3ds/savechain` as the SD card) and then `tools/cheat_saves.py`, which writes
+`port/source/cheatsaves.c` from them; the game refuses story points of another save size.
+
 The walker steers James the 3D way, so play takes Rotational Style while it steers
 (`playtest_steering`), whatever the Options say. Puzzles are played with the chain's answers
 (`pt prog <puzzle> ...` and presses); the keypad, coins and music box, whose answers the riddle level

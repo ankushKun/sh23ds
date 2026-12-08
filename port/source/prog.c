@@ -222,11 +222,15 @@ void prog_stage_tick(int stage, float dt)
 	prog_stagefn_tick(stage, dt);
 }
 
+static int s_cheat_ending;     // the Cheats tab's ending (prog_cheat_ending), 0 none
+
 void prog_debug_line(const char* line)
 {
 	int a, b, c, d;
 	if (sscanf(line, "clock %d", &a) == 1)
 		*(u16*)(s_puzzle + PZ_CLOCK) = (u16)((a % 720) << 6);
+	if (sscanf(line, "cheatend %d", &a) == 1)      // the Cheats tab's ending (main.c cheat_ending's flag part)
+		s_cheat_ending = a;
 	if (sscanf(line, "box %d %d", &a, &b) == 2) {
 		// hospital box: dial code (four digits 1..9) and the wall's wheel symbols (four digits 1..9)
 		*(u16*)(s_puzzle + PZ_BOX_CODE) = (u16)((a / 1000 % 10) << 12 | (a / 100 % 10) << 8 | (a / 10 % 10) << 4 | a % 10);
@@ -564,6 +568,11 @@ void prog_clear_merge(const u8 in[3])
 }
 
 int prog_chapter(void) { return s_chapter; }
+
+// The Cheats tab's ending (optmenu.h CHEAT_END_*, the port's own): the hotel's last door
+// (s44_ending_decision) takes 1 Leave, 2 Maria, 3 In Water or 4 Rebirth in place of its score.
+void prog_cheat_ending_set(int e) { s_cheat_ending = e; }
+int prog_cheat_ending(void) { return s_cheat_ending; }
 
 // FlagInit's extra riddle level (riddle 3): hard is replaced by it once Leave, Maria and In Water
 // have been seen, unless the last clears were on extra already.

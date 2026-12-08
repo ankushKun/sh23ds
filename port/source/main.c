@@ -41,6 +41,7 @@
 #include "lensflare.h"
 #include "water.h"
 #include "gameover.h"
+#include "cheatsaves.h"
 #include "itemview.h"
 #include "titlemenu.h"
 #include "pausemenu.h"
@@ -4272,6 +4273,9 @@ static void draw_title(const C3D_Mtx* ortho, float brightness)
 
 static int s_title_sub;          // the title's level screens (defined with them below)
 
+// A save into the game: its flags, items and program state, then a warp to its room.
+static void continue_from(const SaveFile* save);
+
 // Returns false to exit the app.
 static bool continue_game(void)
 {
@@ -4287,6 +4291,13 @@ static bool continue_game(void)
 		consoleClear();
 		return true;
 	}
+	continue_from(&sv);
+	return true;
+}
+
+static void continue_from(const SaveFile* save)
+{
+	const SaveFile sv = *save;
 	prog_abort();
 	ev_reset();
 	radio_stop();
@@ -4320,7 +4331,136 @@ static bool continue_game(void)
 	s_state = ST_GAME;
 	s_fade = 1.0f;
 	consoleClear();
+}
+
+// ---------------------------------------------------------------- the Cheats tab (the port's own)
+//
+// For testing (port/UI.md "Cheats"): the tab shows once the code is entered on the title menu (Up,
+// Up, Down, Down, Left, Right, Left, Right, B, A), with the dog key's jingle (17008). Give All
+// Weapons, a story point to start from (cheatsaves.h, the playtest chain's saves) and the ending to
+// aim for. Items given here also tick the flag of the event that hands them out in the story, so the
+// pickup is gone, as when James took it there (the event's sets_flag, pack/events/stage_NN.json).
+
+#define SFX_CHEATS 17008         // sddata040, the dog key's pickup jingle
+
+typedef struct { u8 item; u16 taken; } CheatItem;   // taken: the event's flag, 0 none
+
+// James' weapons: the plank comes with the first Lying Figure (s05_first_monster_start, no pickup
+// of its own), the handgun 0x5a1e80's event (stage 8, flag 66), the shotgun (stage 19, 185), the
+// rifle (stage 31, 277), the steel pipe (stage 14, 168), the great knife (stage 34, 316), the
+// chainsaw (stage 4, 38) and the hyper spray (stage 2, 632).
+static const CheatItem CHEAT_WEAPONS_JAMES[] = {
+	{ 13, 0 }, { 4, 66 }, { 6, 185 }, { 8, 277 }, { 14, 168 }, { 15, 316 }, { 16, 38 }, { 12, 632 },
+};
+static const u8 CHEAT_AMMO_JAMES[] = { 5, 7, 9 };    // handgun bullets, shotgun shells, rifle shells
+// Maria's (Born From a Wish): the revolver and the knife, the revolver's bullets
+static const CheatItem CHEAT_WEAPONS_MARIA[] = { { 10, 0 }, { 17, 0 } };
+
+static void cheat_give(const CheatItem* it)
+{
+	if (!ev_have_item(it->item))
+		ev_give_item(it->item, 1);
+	if (it->taken)
+		ev_flag_set(it->taken, true);
+}
+
+static void cheat_weapons(void)
+{
+	bool maria = prog_chapter() == 1;
+	const CheatItem* w = maria ? CHEAT_WEAPONS_MARIA : CHEAT_WEAPONS_JAMES;
+	int n = maria ? (int)(sizeof CHEAT_WEAPONS_MARIA / sizeof *w) : (int)(sizeof CHEAT_WEAPONS_JAMES / sizeof *w);
+	for (int i = 0; i < n; i++)
+		cheat_give(&w[i]);
+	// four pickups' worth of each ammo (ItemGet's amount, with Bullet Adjust)
+	if (maria)
+		ev_give_item(11, 4 * ev_item_get_amount(11));
+	else
+		for (size_t i = 0; i < sizeof CHEAT_AMMO_JAMES; i++)
+			ev_give_item(CHEAT_AMMO_JAMES[i], 4 * ev_item_get_amount(CHEAT_AMMO_JAMES[i]));
+}
+
+// The endings' conditions. Leave, Maria and In Water: the hotel's last door takes the ending
+// (prog_cheat_ending, s44_ending_decision). Rebirth: the White Chrism (stage 10, flag 116), the Book
+// of Lost Memories (stage 14, 45), the Book of the Crimson Ceremony (stage 45, 499) and the Obsidian
+// Goblet (stage 28, 264), which make the door take it on the PC too. Dog: the dog key (stage 14, 515)
+// and flag 11, which lets it turn in the door of 312 in the other hotel (stage 46 event 8). UFO: the
+// blue gem (stage 2, 724) and flags 725 and 726, the hospital's and the lake's uses (stage 22 event
+// 24, stage 38 event 11), so the third, in 312 (stage 42 event 21), ends the game.
+static const CheatItem CHEAT_REBIRTH[] = { { 76, 116 }, { 74, 45 }, { 75, 499 }, { 77, 264 } };
+
+static void cheat_ending(int e)
+{
+	prog_cheat_ending_set(e);
+	if (e == CHEAT_END_REBIRTH)
+		for (size_t i = 0; i < sizeof CHEAT_REBIRTH / sizeof *CHEAT_REBIRTH; i++)
+			cheat_give(&CHEAT_REBIRTH[i]);
+	if (e == CHEAT_END_DOG) {
+		const CheatItem key = { 25, 515 };
+		cheat_give(&key);
+		ev_flag_set(11, true);
+	}
+	if (e == CHEAT_END_UFO) {
+		const CheatItem gem = { 78, 724 };
+		cheat_give(&gem);
+		ev_flag_set(725, true);
+		ev_flag_set(726, true);
+	}
+}
+
+static int s_cheat_load = -1;    // a story point chosen on the Cheats tab, loaded once the title fades
+
+static void cheat_action(int what, int arg)
+{
+	if (what == CHEAT_WEAPONS)
+		cheat_weapons();
+	else if (what == CHEAT_ENDING)
+		cheat_ending(arg);
+	else if (what == CHEAT_LOAD && arg >= 0 && arg < cheat_save_count)
+		s_cheat_load = arg;
+}
+
+// The chosen story point into the game (title_go, once the title has faded out).
+static bool cheat_load_now(int i)
+{
+	static SaveFile sv;
+	if (i < 0 || i >= cheat_save_count || cheat_save_size != sizeof sv)
+		return false;                    // made with another save layout: run tools/cheat_saves.py
+	memset(&sv, 0, sizeof sv);
+	for (int k = 0; k < cheat_saves[i].n; k++)
+		((u8*)&sv)[cheat_saves[i].bytes[k].off] = cheat_saves[i].bytes[k].value;
+	continue_from(&sv);
 	return true;
+}
+
+// The code on the title menu. The D-Pad (or the Circle Pad) still moves the menu as it goes; once
+// the eight directions are in, the code's B and A are kept from the menu.
+static const u32 KONAMI[10] = { KEY_DUP, KEY_DUP, KEY_DDOWN, KEY_DDOWN, KEY_DLEFT, KEY_DRIGHT, KEY_DLEFT,
+                                KEY_DRIGHT, KEY_B, KEY_A };
+static int s_konami;
+
+static void options_unlock_cheats(void);
+
+static u32 konami_filter(u32 down)
+{
+	u32 k = down & (KEY_A | KEY_B | KEY_X | KEY_Y | KEY_L | KEY_R | KEY_ZL | KEY_ZR | KEY_START | KEY_SELECT |
+	                KEY_DUP | KEY_DDOWN | KEY_DLEFT | KEY_DRIGHT);
+	if (down & KEY_CPAD_UP) k |= KEY_DUP;
+	if (down & KEY_CPAD_DOWN) k |= KEY_DDOWN;
+	if (down & KEY_CPAD_LEFT) k |= KEY_DLEFT;
+	if (down & KEY_CPAD_RIGHT) k |= KEY_DRIGHT;
+	if (!k)
+		return down;
+	if (k == KONAMI[s_konami]) {
+		if (++s_konami > 8)
+			down &= ~(KEY_A | KEY_B);
+		if (s_konami == 10) {
+			s_konami = 0;
+			options_unlock_cheats();
+		}
+	} else {
+		s_konami = k == KEY_DUP ? (s_konami == 2 ? 2 : 1) : 0;   // Up starts it over
+	}
+	return down;
 }
 
 #define OPTIONS_PATH PACK_DIR "/options.txt"
@@ -4344,7 +4484,7 @@ static void options_apply(void)
 	s_opt.lang = (u8)ev_set_language(s_opt.lang);   // English when the pack lacks the language
 	ev_set_bullet_adjust(s_opt.bullet);
 	combat_set_options(s_hold_stomp, s_swap_attack);
-	combat_set_infinite_ammo(s_opt.inf_ammo);
+	combat_set_infinite_ammo(s_opt.inf_ammo); combat_set_never_die(s_opt.never_die);
 	move_set_infinite_stamina(s_opt.inf_stamina);
 	sh2cam_set_ps2_speed(s_ps2_camera);
 	demo_set_reduce_fov(s_cutscene_fov);
@@ -4380,8 +4520,18 @@ static void options_open(void)
 {
 	u8 clear[3];
 	prog_clear_get(clear);
-	OptHost host = { opt_changed, opt_keep, clear[2] != 0 };   // 0x1dbeb85: games cleared
+	OptHost host = { opt_changed, opt_keep, clear[2] != 0,     // 0x1dbeb85: games cleared
+	                 s_state == ST_GAME, prog_chapter() == 1, prog_cheat_ending(), cheat_action };
 	optmenu_open(&s_opt, &host);
+}
+
+static void options_unlock_cheats(void)
+{
+	sfx_play(SFX_CHEATS, 1.0f, 0.0f);
+	if (!s_opt.cheats) {
+		s_opt.cheats = 1;
+		opt_save(&s_opt, OPTIONS_PATH);
+	}
 }
 
 // The title entry being started (0 new game, 1 Born From a Wish, 2 continue) while the title fades
@@ -4398,7 +4548,11 @@ static void title_go(void)
 		new_game();
 	else if (what == 1)
 		new_game_wish();
-	else if (!continue_game())
+	else if (what == 3) {
+		int i = s_cheat_load;
+		s_cheat_load = -1;
+		cheat_load_now(i);
+	} else if (!continue_game())
 		printf("\x1b[25;9HNo save file yet.        ");
 }
 
@@ -4500,8 +4654,11 @@ static bool title_update(u32 down, float dt)
 		return true;
 	}
 	if (optmenu_active()) {
-		if (!optmenu_update(down))
+		if (!optmenu_update(down)) {
 			consoleClear();
+			if (s_cheat_load >= 0)
+				title_start(3);              // a story point (the Cheats tab)
+		}
 		return true;
 	}
 	// the first run (setup.c): once the start-up screens are over, before the title menu
@@ -4522,6 +4679,8 @@ static bool title_update(u32 down, float dt)
 	// the PC's title screens (titlemenu.c): the menu, the scenarios, the levels, the movies
 	int action = s_action, riddle = s_riddle;
 	const char* movie = NULL;
+	if (!titlemenu_booting())
+		down = konami_filter(down);
 	switch (titlemenu_update(down, dt, &action, &riddle, &movie)) {
 	case TM_LOAD:
 		sfx_play(SFX_MENU_OK, 1.0f, 0.0f);
@@ -4721,6 +4880,14 @@ static bool pause_update(u32 down)
 	}
 	if (optmenu_active()) {
 		if (!optmenu_update(down)) {
+			if (s_cheat_load >= 0) {
+				// a story point (the Cheats tab): over the title's fade, as a load from the pause menu
+				s_paused = false;
+				pausemenu_close();
+				enter_title();
+				title_start(3);
+				return true;
+			}
 			s_pause_dirty = true;            // back on the pause menu
 			pausemenu_open(pause_can_save());
 		}

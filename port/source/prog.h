@@ -180,6 +180,10 @@ int prog_chapter(void);                // gChapterID: 0 James' game, 1 Born From
 // p_game_end records the ending; main.c loads and stores it in a file of its own so New Game+
 // (FlagInit's flags for the extra items and endings) carries over between games.
 void prog_clear_get(u8 out[3]);
+// The Cheats tab's ending (optmenu.h CHEAT_END_*): 1..4 make the hotel's last door take Leave, Maria,
+// In Water or Rebirth whatever the score says (the port's own, for testing).
+void prog_cheat_ending_set(int e);
+int prog_cheat_ending(void);
 void prog_clear_set(const u8 in[3]);
 void prog_clear_merge(const u8 in[3]);   // a clear-data save loaded: its levels and endings added, the higher clear count
 bool prog_extra_riddle(void);          // New Game on hard plays the extra riddle level

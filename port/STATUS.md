@@ -339,6 +339,10 @@ Ordered by weight. Each line names where the work starts.
   seen from the camera, which catches his outline, and a soft red haze behind him (`roomfx.c`
   `roomfx_glow`, one additive quad that the bars, walls and fog cut). Both only while he stands
   there.
+- The Cheats tab (`UI.md` "Cheats": the Konami code, Infinite Ammo, Never Die, Give All Weapons,
+  Story Point, Ending) is the port's own, for testing. Its ending choice overrides the result of
+  `s44_ending_decision` (0x576660) rather than steering the scores it reads, and its story points are
+  the playtest chain's saves (`tools/cheat_saves.py`), to be made again when the save layout changes.
 - Getting James out of a place he can't leave (`main.c` `unstick_update`) is the port's own. The
   autotest's stuck scan still finds 4 at the worst frame time (ma41, and three in ca12 and ps149
   that start inside solid blocks).
