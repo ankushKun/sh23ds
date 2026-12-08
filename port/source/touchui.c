@@ -1262,9 +1262,17 @@ static float ekg(float bx0, float by0, float bx1, float by1, int cond)
 // ring in its corner zooms), his condition the way the PC's item screen shows it (a heartbeat
 // line in the condition's colour: Fine green, Caution yellow, Danger red, with its word), the
 // weapon and its rounds (a tap: the next weapon), the healing items (a tap uses one) and the
-// prompts. waiting: a message is up on the top screen, and the footer is its "Next".
+// prompts. waiting: a message is up on the top screen: the page stays blank but for its "Next"
+// (3DS-only, port/UI.md "The play page"), the whole screen being its A.
 static void draw_play(bool waiting)
 {
+	if (waiting) {
+		hit(0, 0, 320, 240, HIT_KEY, 0, 0, KEY_A);
+		static char next[1][16] = { "Next" };
+		static const u32 a[1] = { KEY_A };
+		footer(next, a, 1, 0);
+		return;
+	}
 	rect(6, 6, 214, 200, PANEL, PANEL);
 	outline(6, 6, 214, 200, RULE);
 	MapPlayer pl = player();
@@ -1345,20 +1353,11 @@ static void draw_play(bool waiting)
 			char n[8];
 			snprintf(n, sizeof n, "x%d", s_heal[i]);
 			text(FONT_SMALL, 312, y + 3, n, FONT_RIGHT, t, b);
-			if (have && !waiting)
+			if (have)
 				hit(220, y, 318, y + 18, HIT_QUICK, 0, 0, (u32)(i + 1));
 		}
 	}
 
-	if (waiting) {
-		// a message on the top screen: the whole page is its A
-		s_nhits = 0;
-		hit(0, 0, 320, 240, HIT_KEY, 0, 0, KEY_A);
-		static char next[1][16] = { "Next" };
-		static const u32 a[1] = { KEY_A };
-		footer(next, a, 1, 0);
-		return;
-	}
 	// the map is the map itself: a tap on it opens it, so it has no prompt. Action says what a
 	// press does now: attack (the weapon up) or check. Light only once James has had the flashlight
 	char labels[4][16] = { "Check", "Items", "Light", "Pause" };
