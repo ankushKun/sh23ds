@@ -77,6 +77,11 @@ and the music and the radio go on (the radio ducked by half). The PC does the sa
 inventory branch). With the radio chosen, A switches it and Left / Right set its volume; the
 touch screen's buttons say On/Off, Vol - and Vol + (`radio` in `inventory_draw`).
 
+The chosen item turns as its 3D model over the dimmed room. An item without one, and Mary's photo and
+letter (they change during the game), show the PC item menu's 2D icon instead (3DS-only: the PC
+draws the icons in its list). Examine on the photo or the letter puts its picture over the screen
+with its text, as the PC does (the letter blank once flag 626 is set); A, B or X closes it.
+
 ## Language
 
 Everything the PC wrote comes from the pack in the language in effect (the Language option, the

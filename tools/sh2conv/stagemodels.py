@@ -24,6 +24,13 @@ What this writes
   ITEM_KINDS[i] (u16 at 0x892640, 0x7xx kinds of the same table, or of the drinks', kits' and
   rounds' table at 0x88d2b8 {s32 kind, file record}), written to
   <out>/events/itemmdl.txt as "item kind folder model" for port/source/itemview.c.
+  Neither table holds every menu model: the DC dropped the entries of the plank (0x704), the radio
+  (0x706), the piece of hair (0x708), Mary's letter (0x70b), the old bronze key (0x726) and the
+  revolver (0x751) from 0x88d4f8, though their models are in the game data (data/chr/item/x_*.mdl,
+  data/chr2/item/x_*.mdl, which no code we can read loads) and the chara radius table 0x8c0f38
+  (read by 0x53b740) still sizes them. Each model file names its own kind (u32 at offset 4), so a
+  kind with no file in the tables takes the menu model that names it. ITEM_MODEL_BY_NAME covers the
+  items whose ITEM_KINDS kind is no menu model's.
 """
 import argparse
 import json
@@ -46,6 +53,30 @@ INIT_MODELS = [(48, 0x517, 0x7b4054, 0x7b4064, 505), (49, 0x517, 0x7b4c64, 0x7b4
                (50, 0x517, 0x7b333c, 0x7b334c, 505), (51, 0x517, 0x8c9804, 0x8c9814, 505)]
 ITEM_KINDS, N_ITEMS = 0x892640, 86
 PICKUP_TABLE, N_PICKUPS = 0x88d2b8, 7     # {s32 kind, file record}: the drinks, kits and rounds
+# Stand-in (port/STATUS.md section 3): items whose ITEM_KINDS kind has no model (0, or a kind that is
+# a world object's) though a menu model of the same name exists and no item's kind is that model's:
+# the clock key (item 28, kind 0x41f) as x_keyclock (0x72e), the rust-coloured and scarlet eggs
+# (72, 73, kind 0) as x_eggrust (0x740) and x_eggred (0x741). The other items without a model (the
+# photo of Mary, Laura's letter, Angela's knife and the dog, examination room and room 204 keys)
+# have no model file of their own in the game data and stay without one.
+ITEM_MODEL_BY_NAME = {28: 0x72e, 72: 0x740, 73: 0x741}
+
+
+def menu_models(data):
+    """The item menu models in the game data by the kind each names (u32 at offset 4)."""
+    out = {}
+    for sub in ('chr/item', 'chr2/item'):
+        d = os.path.join(data, *sub.split('/'))
+        if not os.path.isdir(d):
+            continue
+        for name in sorted(os.listdir(d)):
+            if not (name.startswith('x_') and name.endswith('.mdl')):
+                continue
+            with open(os.path.join(d, name), 'rb') as f:
+                head = f.read(8)
+            if len(head) == 8:
+                out.setdefault(struct.unpack('<I', head[4:])[0] & 0xffff, 'data/%s/%s' % (sub, name))
+    return out
 
 
 def model_table(exe):
@@ -102,10 +133,12 @@ def main():
     for i in range(N_PICKUPS):
         kind, rec = struct.unpack('<iI', exe.read(PICKUP_TABLE + 8 * i, 8))
         table.setdefault(kind & 0xffff, exe.cstr(exe.u32(rec)) if rec else None)
+    menu = menu_models(a.data)
     items = []
     for item in range(1, N_ITEMS):
         kind = struct.unpack('<H', exe.read(ITEM_KINDS + 2 * item, 2))[0]
-        path = table.get(kind)
+        kind = ITEM_MODEL_BY_NAME.get(item, kind)
+        path = table.get(kind) or menu.get(kind)
         if not kind or not path or not path.startswith(('data/chr/', 'data/chr2/')):
             continue
         dc = path.startswith('data/chr2/')
