@@ -970,6 +970,7 @@ static void draw_panel(void)
 		*--e = 0;                        // the blank lines the console kept above its keys
 	// the keys: "<keys>: <verb>" pairs two spaces apart
 	char a_verb[24] = "OK", pad_verb[96] = "";
+	bool pad_lr = false, pad_ud = false;    // the arrows the keys use: none for "A: next" alone
 	for (char* t = help; *t; ) {
 		while (*t == ' ')
 			t++;
@@ -981,6 +982,8 @@ static void draw_panel(void)
 		if (!strncmp(t, "A:", 2)) {
 			snprintf(a_verb, sizeof a_verb, "%.*s", vn, colon + 2);
 		} else if (strncmp(t, "B:", 2)) {           // D-pad, Left/Right, Up/Down
+			pad_lr |= strncmp(t, "Up/Down", 7) != 0;
+			pad_ud |= strncmp(t, "Left/Right", 10) != 0;
 			// the verbs are English (the programs write them so this can read the keys), shown translated
 			char one_verb[40];
 			snprintf(one_verb, sizeof one_verb, "%.*s", vn < 39 ? vn : 39, colon + 2);
@@ -1008,7 +1011,7 @@ static void draw_panel(void)
 			lead++;
 		if (lead[0] == '>' && lead[1] == ' ') {
 			*lead = ' ';
-			band(8, y - 2, help[0] ? 224 : 312, y + lh - 1);
+			band(8, y - 2, pad_lr || pad_ud ? 224 : 312, y + lh - 1);
 			text_lit(f, 16, y, ln, FONT_LEFT, s_white);
 		} else {
 			text(f, 16, y, ln, FONT_LEFT, s_grey_top, s_grey_bottom);
@@ -1016,15 +1019,19 @@ static void draw_panel(void)
 		y += lh;
 		p = e ? e + 1 : p + n;
 	}
-	// the D-pad, a cross of pads in the bottom right
-	if (help[0]) {
+	// the D-pad, a cross of pads in the bottom right, with only the arrows the keys use
+	if (pad_lr || pad_ud) {
 		float cx = 272, cy = 150, r = 15;
 		if (pad_verb[0])
 			label(cx, cy - 3 * r - 6, pad_verb, FONT_CENTER);
-		pad(cx - r, cy - 3 * r, cx + r, cy - r, "", KEY_DUP, 0, -1);
-		pad(cx - r, cy + r, cx + r, cy + 3 * r, "", KEY_DDOWN, 0, 1);
-		pad(cx - 3 * r, cy - r, cx - r, cy + r, "", KEY_DLEFT, -1, 0);
-		pad(cx + r, cy - r, cx + 3 * r, cy + r, "", KEY_DRIGHT, 1, 0);
+		if (pad_ud) {
+			pad(cx - r, cy - 3 * r, cx + r, cy - r, "", KEY_DUP, 0, -1);
+			pad(cx - r, cy + r, cx + r, cy + 3 * r, "", KEY_DDOWN, 0, 1);
+		}
+		if (pad_lr) {
+			pad(cx - 3 * r, cy - r, cx - r, cy + r, "", KEY_DLEFT, -1, 0);
+			pad(cx + r, cy - r, cx + 3 * r, cy + r, "", KEY_DRIGHT, 1, 0);
+		}
 	}
 	char labels[2][16];
 	snprintf(labels[0], 16, "%.15s", a_verb);

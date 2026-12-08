@@ -24,7 +24,7 @@ save file, the setting being changed. Nothing is drawn on both screens.
 | Items | the dimmed world, the item's model turning, its name and count, its text after Examine | the items, marks for Combine |
 | Memos | the memo paper with the chosen memo's title, then the memo itself | the memo list |
 | Map | the map across the whole width | the map's name, floors and other maps, zoom; dragging scrolls a zoomed map and moves a whole one up and down |
-| Puzzles and stage panels | the puzzle's pictures, as the PC draws them | the panel text, the D-Pad and A / B as touch buttons |
+| Puzzles and stage panels | the puzzle's pictures, as the PC draws them | the panel text, A / B and the D-Pad's arrows as touch buttons (only the arrows its keys use: four for "D-pad", two for "Left/Right" or "Up/Down", none for a memo's picture with only "A: next") |
 | Title | start00 and the pulsing logo | LOAD, CONTINUE, NEW GAME, OPTIONS, MOVIES, EXIT |
 | New Game levels | both levels as chosen so far, the current one lit | the current level's choices |
 | Movie Menu | the chosen movie's name | the movies |
