@@ -977,6 +977,12 @@ static int s44_ending_decision(Prog* p)
 	if (p_puzzle()[0x1b] > 30) a--;
 	if (p_puzzle()[0x1b] < 3) a++;
 	if (dmg[2] <= 1.0f || dmg[1] / dmg[2] < 0.03f) a++;
+	// the Cheats tab's ending (the port's own, prog_cheat_ending): the door takes it, score or not
+	int cheat = prog_cheat_ending();
+	if (cheat >= 1 && cheat <= 4) {
+		p_set(617 + cheat);             // 618 Leave, 619 Maria, 620 In Water, 621 Rebirth
+		return 1;
+	}
 	if (books == 4) {
 		p_set(621);                     // FLAGW_608 |= 0x2000
 		return 1;

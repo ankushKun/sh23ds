@@ -459,6 +459,18 @@ static bool owns(int w)
 	return ev_item_count(d->item) > 0 || ev_item_count(d->owned_marker) > 0;
 }
 
+bool combat_has_weapon(void)
+{
+	for (int w = pdef()->first; w <= pdef()->last; w++) {
+		const WeaponDef* d = &WEAPONS[w];
+		if (w == W_NONE || w == W_MNONE)
+			continue;
+		if (ev_item_count(d->item) > 0 || (d->owned_marker && ev_item_count(d->owned_marker) > 0))
+			return true;
+	}
+	return false;
+}
+
 bool combat_owns_item(int item)
 {
 	for (int w = W_HANDGUN; w < W_COUNT; w++)
@@ -877,6 +889,10 @@ bool combat_has_ammo(void)
 // own end (a boss's health or clock) can be checked with the real weapons.
 static bool s_test_god;
 void combat_test_god(bool on) { s_test_god = on; }
+// Never Die (the port's cheat, Options > Game): blows and holds take health as usual, but the last
+// one leaves James at 1 instead of starting the dying motion, so there is no game over.
+static bool s_never_die;
+void combat_set_never_die(bool on) { s_never_die = on; }
 
 void combat_hold_damage(float ap, float dt)
 {
@@ -884,7 +900,7 @@ void combat_hold_damage(float ap, float dt)
 		return;
 	s_hp -= s_test_god ? 0.0f : ap * dt * 30.0f;
 	if (s_hp <= 0.0f) {
-		if (enemy_difficulty() == 0) {
+		if (enemy_difficulty() == 0 || s_never_die) {
 			s_hp = 1.0f;
 			return;
 		}
@@ -908,6 +924,8 @@ void combat_damage_james(int attack_id, float ap, float from_x, float from_z)
 		return;
 	s_hp -= s_test_god ? 0.0f : ap;
 	s_hit_t = 0.0f;
+	if (s_hp <= 0.0f && s_never_die)
+		s_hp = 1.0f;                             // Never Die: the blow lands as a flinch
 	if (s_hp <= 0.0f) {
 		s_hp = 0.0f;
 		sfx_play(pdef()->snd_die, 1.0f, 0.0f);   // dying scream

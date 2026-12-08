@@ -24,6 +24,14 @@ static bool s_chr_ok;
 
 static float lut_one(float x, float unused) { (void)x, (void)unused; return 1.0f; }
 
+static const C3D_Material s_mat = {
+	{ 0.8f, 0.8f, 0.8f },      // ambient
+	{ 0.6f, 0.6f, 0.6f },      // diffuse
+	{ 0.0f, 0.0f, 0.0f },
+	{ 0.0f, 0.0f, 0.0f }, { 0.0f, 0.0f, 0.0f },
+};
+static C3D_LightLut s_d0;
+
 static void init(void)
 {
 	s_ready = true;
@@ -33,22 +41,32 @@ static void init(void)
 	s_uProj = shaderInstanceGetUniformLocation(s_prog.vertexShader, "projection");
 	s_uModelView = shaderInstanceGetUniformLocation(s_prog.vertexShader, "modelView");
 	s_uBones = shaderInstanceGetUniformLocation(s_prog.vertexShader, "bones");
-	static const C3D_Material mat = {
-		{ 0.8f, 0.8f, 0.8f },      // ambient
-		{ 0.6f, 0.6f, 0.6f },      // diffuse
-		{ 0.0f, 0.0f, 0.0f },
-		{ 0.0f, 0.0f, 0.0f }, { 0.0f, 0.0f, 0.0f },
-	};
 	C3D_LightEnvInit(&s_env);
-	C3D_LightEnvMaterial(&s_env, &mat);
+	C3D_LightEnvMaterial(&s_env, &s_mat);
 	chr_light_ambient(&s_env, 1.0f, 1.0f, 1.0f);
-	static C3D_LightLut d0;
-	LightLut_FromFunc(&d0, lut_one, 0.0f, false);
-	C3D_LightEnvLut(&s_env, GPU_LUT_D0, GPU_LUTINPUT_NH, false, &d0);
+	LightLut_FromFunc(&s_d0, lut_one, 0.0f, false);
+	C3D_LightEnvLut(&s_env, GPU_LUT_D0, GPU_LUTINPUT_NH, false, &s_d0);
 	C3D_LightInit(&s_light, &s_env);
 	chr_light_color(&s_light, 1.0f, 1.0f, 1.0f, 0.6f);
 	C3D_FVec dir = FVec4_New(-0.4f, 0.6f, 0.7f, 0.0f);     // view space, towards the light
 	C3D_LightPosition(&s_light, &dir);
+	// a parallel light set up in full, as chrlight.c's set_parallel (the console turned characters
+	// black under lights whose spot and distance settings were left as they were; Azahar did not)
+	C3D_LightSpotEnable(&s_light, false);
+	C3D_LightDistAttnEnable(&s_light, false);
+	C3D_LightEnable(&s_light, true);
+}
+
+// citro3d writes a light environment's registers only when something in it changed since it last
+// wrote them, not when it is bound again; between two of these draws the room's character lights
+// (chrlight.c) have written theirs, so the model would be lit by what they left (the console drew it
+// right for one frame, then black). Setting the material and the table again marks it all to be
+// written: the environment, its table and the light.
+static void rewrite_lights(void)
+{
+	C3D_LightEnvMaterial(&s_env, &s_mat);
+	chr_light_ambient(&s_env, 1.0f, 1.0f, 1.0f);
+	C3D_LightEnvLut(&s_env, GPU_LUT_D0, GPU_LUTINPUT_NH, false, &s_d0);
 }
 
 static bool model_of(int item, char* folder, char* name)
@@ -79,9 +97,9 @@ bool itemview_has(int item)
 		if (model_of(item, folder, name)) {
 			snprintf(dir, sizeof dir, PACK_DIR "/chr/%s", folder);
 			s_chr_ok = chr_load(&s_chr, dir, name, err, sizeof err);
-			if (s_chr_ok)
-				chr_pose(&s_chr, NULL, 0.0f);
 		}
+		if (s_chr_ok)
+			chr_pose(&s_chr, NULL, 0.0f);
 	}
 	return s_chr_ok;
 }
@@ -124,6 +142,12 @@ static void draw_model(const C3D_Mtx* proj, float angle)
 	C3D_DepthTest(true, GPU_GREATER, GPU_WRITE_ALL);
 	C3D_DepthMap(true, -1.0f, 0.0f);
 	C3D_AlphaBlend(GPU_BLEND_ADD, GPU_BLEND_ADD, GPU_ONE, GPU_ZERO, GPU_ONE, GPU_ZERO);
+	// the model is drawn at the start of a frame, before the room: no fog or stencil may carry over
+	// from the last frame's draws (the room's fog, black in most rooms, left on when the fog volumes,
+	// the lens flare and the Soft picture are all off, would cover the model)
+	C3D_FogGasMode(GPU_NO_FOG, GPU_PLAIN_DENSITY, false);
+	C3D_StencilTest(false, GPU_ALWAYS, 0, 0, 0);
+	rewrite_lights();
 	C3D_LightEnvBind(&s_env);
 	// the characters' textures are drawn twice as bright as they are stored (the PC's 0..0x80
 	// colour range): a third stage doubles what chr_draw's first stage gives

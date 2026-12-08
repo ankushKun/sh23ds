@@ -276,7 +276,9 @@ def write_screens(data, pack, out_voice=True):
     white logo (start01.tex's top 512x96, ui/titleglow.t3x), the start-up screens
     (konami2048x2048.tex and splash_logo.tex as ui/boot0.t3x and ui/boot1.t3x), the game over
     text (gameover1.tex: four "GAME OVER" of 160x48 in its top left quarter, pack/ui/gameover.t3x,
-    LA4 256x256) and the game over sound (voice.afs 143, SE 60143 in 0x498780)."""
+    LA4 256x256), the item menu's icons (itemmenu2.tex as ui/itemicons.t3x, ETC1A4 1024x1024, and Born From a
+    Wish's itemmenux.tex as ui/itemicons_wish.t3x, 512x512) and the
+    game over sound (voice.afs 143, SE 60143 in 0x498780)."""
     os.makedirs(os.path.join(pack, 'ui'), exist_ok=True)
     jobs = []
     img = load_tex(os.path.join(data, 'pic', 'etc', 'start00.tex')).convert('RGB')
@@ -296,6 +298,17 @@ def write_screens(data, pack, out_voice=True):
         img = load_tex(os.path.join(data, 'pic', 'etc', name + '.tex')).convert('RGB')
         img.resize((512, 256), Image.LANCZOS).save(os.path.join(pack, 'ui', out + '.png'))
         jobs.append(('ui/%s.png' % out, 'ui/%s.t3x' % out, False, 'rgb565'))
+    # the item menu's icons (itemmenu2.tex, 1024x1024; 0x475db0 cuts item i's out of it by the
+    # table at 0x7f65c0 / 0x7f63e0): the item screen shows one where an item has no model, and
+    # for Mary's photo and letter (port/UI.md, "The item screen")
+    img = load_tex(os.path.join(data, 'pic', 'etc', 'itemmenu2.tex')).convert('RGBA')
+    img.save(os.path.join(pack, 'ui', 'itemicons.png'))
+    jobs.append(('ui/itemicons.png', 'ui/itemicons.t3x', True, 'etc1a4'))
+    # Born From a Wish's (0x475d20 loads data/pic/add/itemmenux.tex for gChapterID 1, 512x512; 0x475fa0
+    # cuts them by the table at 0x7f6748 / 0x7f6700)
+    img = load_tex(os.path.join(data, 'pic', 'add', 'itemmenux.tex')).convert('RGBA')
+    img.save(os.path.join(pack, 'ui', 'itemicons_wish.png'))
+    jobs.append(('ui/itemicons_wish.png', 'ui/itemicons_wish.t3x', True, 'etc1a4'))
     for png, t3x, alpha, fmt in jobs:
         if os.path.exists(os.path.join(pack, t3x)):
             os.remove(os.path.join(pack, t3x))
@@ -304,8 +317,8 @@ def write_screens(data, pack, out_voice=True):
     if out_voice:
         from demos import copy_voice
         copy_voice(None, data, pack, 143, False)
-    print('wrote ui/start00.t3x, ui/gameover.t3x, ui/titleglow.t3x, ui/boot0.t3x, ui/boot1.t3x and '
-          'sound/voice/143.adx')
+    print('wrote ui/start00.t3x, ui/gameover.t3x, ui/titleglow.t3x, ui/boot0.t3x, ui/boot1.t3x, '
+          'ui/itemicons.t3x, ui/itemicons_wish.t3x and sound/voice/143.adx')
 
 
 def write_options(data, pack):

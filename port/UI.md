@@ -24,7 +24,7 @@ save file, the setting being changed. Nothing is drawn on both screens.
 | Items | the dimmed world, the item's model turning, its name and count, its text after Examine | the items, marks for Combine |
 | Memos | the memo paper with the chosen memo's title, then the memo itself | the memo list |
 | Map | the map across the whole width | the map's name, floors and other maps, zoom; dragging scrolls a zoomed map and moves a whole one up and down |
-| Puzzles and stage panels | the puzzle's pictures, as the PC draws them | the panel text, the D-Pad and A / B as touch buttons |
+| Puzzles and stage panels | the puzzle's pictures, as the PC draws them | the panel text, A / B and the D-Pad's arrows as touch buttons (only the arrows its keys use: four for "D-pad", two for "Left/Right" or "Up/Down", none for a memo's picture with only "A: next") |
 | Title | start00 and the pulsing logo | LOAD, CONTINUE, NEW GAME, OPTIONS, MOVIES, EXIT |
 | New Game levels | both levels as chosen so far, the current one lit | the current level's choices |
 | Movie Menu | the chosen movie's name | the movies |
@@ -68,7 +68,29 @@ The PC's own front end, as on the website: no boxes.
   Use does; dim when there are none).
 - Footer: Items, Light (dim without the flashlight), Pause, each with its bound button. The map has
   no prompt: tapping the map is the way to it. The zoom ring is drawn with the map's pictures so the
-  map never covers it.
+  map never covers it. The map's red marks are cut to its box, as its picture is.
+- A new game starts with the map alone (3DS-only, for a first, blind play-through). Each part shows
+  the first time James needs it and stays from then on, whatever he has later (`TOUI_SEEN_*` in
+  `touchui.h`, kept in the save file):
+
+  | Part | Shows from |
+  | --- | --- |
+  | Weapon | his first weapon (the plank, with the first Lying Figure) |
+  | Healing | his first healing item (usually a health drink) |
+  | Light prompt | the flashlight |
+  | Condition | his first steps on the town's streets (stage 5), before any enemy: the heartbeat warns of what is coming. In Born From a Wish, from the start |
+
+  The parts that are not shown yet leave their place empty. A save from an earlier build takes them
+  from what James has and where he is.
+- While a message or a memo's text is on the top screen, the page is blank but for the footer's
+  "Next" (3DS-only), and a tap anywhere is A.
+- The heartbeat moves as a monitor's does (3DS-only, `touchui.c` `ekg`; the PC's item screen draws
+  its line still): a bright point sweeps the beat left to right and the line fades behind it, then a
+  pause until the next sweep. Faint scan lines behind it light up with the same fade, the line has a
+  glow, and the box's inner edge a vignette, all in the condition's colour; the box and its word
+  brighten as the point passes the tall stroke. From full health to none, the sweep goes from 1.0 s
+  to 0.5 s and the pause from 0.58 s to 0.08 s. While it shows, the touch screen is drawn 30 times a
+  second (15 on the original 3DS) instead of only on a change.
 
 ## The item screen
 
@@ -76,6 +98,11 @@ The whole game stands still while it is open (Y): James, enemies, the camera and
 and the music and the radio go on (the radio ducked by half). The PC does the same (the game loop's
 inventory branch). With the radio chosen, A switches it and Left / Right set its volume; the
 touch screen's buttons say On/Off, Vol - and Vol + (`radio` in `inventory_draw`).
+
+The chosen item turns as its 3D model over the dimmed room. An item without one, and Mary's photo and
+letter (they change during the game), show the PC item menu's 2D icon instead (3DS-only: the PC
+draws the icons in its list). Examine on the photo or the letter puts its picture over the screen
+with its text, as the PC does (the letter blank once flag 626 is set); A, B or X closes it.
 
 ## Language
 
@@ -112,6 +139,29 @@ row that opens a screen. The tab and row last chosen are kept while the game run
 One table in `optmenu.c` (`SETTINGS`) holds each setting: tab, field, values, what it does, what
 each value does, its drawing, and when it is dim or noted. Adding a setting is one entry there and,
 for a new field, one `options.txt` key.
+
+### Cheats
+
+A sixth tab for testing, the port's own (no PC counterpart), hidden until the Konami code is entered
+on the title menu: Up, Up, Down, Down, Left, Right, Left, Right, B, A (D-pad or Circle Pad). Once the
+eight directions are in, B and A are kept from the menu so the code's last two presses don't act on it
+(`main.c` `konami_filter`). The code plays the dog key's pickup jingle (SE 17008) and writes
+`cheats 1` to `options.txt`, so the tab stays from then on. Infinite Stamina stays on the Game tab as an
+everyday setting; the tab holds:
+
+* Infinite Ammo and Never Die, the settings.
+* Give All Weapons (pause menu only): the plank, handgun, shotgun, rifle, steel pipe, great knife,
+  chainsaw and hyper spray, four pickups' worth of each ammunition, and each weapon's pickup flag set so
+  the one lying in the world is gone (`main.c` `CHEAT_WEAPONS_JAMES`). In Born From a Wish, Maria's
+  weapons.
+* Story Point: eleven saves along the story, loaded from the title or the pause menu in place of the
+  game now. They are the playtest chain's saves (`tests/playtest/run_chain.sh`), each with the flags
+  and items the story gives up to there, stored in `cheatsaves.c` (written by `tools/cheat_saves.py`).
+* Ending (pause menu only, not in Born From a Wish): Leave, Maria, In Water and Rebirth override the
+  ending decision (`prog_hotel.c` `s44_ending_decision`) until the game is turned off. Rebirth also
+  gives the four ritual items, Dog the dog key and the flag its door needs, UFO the blue gem and its
+  two earlier sightings; each item's pickup flag is set so it can't be taken twice. Items go with
+  the game they are given in, so load a story point first and set the ending after.
 
 ## The explainer
 

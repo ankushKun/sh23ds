@@ -7,15 +7,16 @@
 #include "font.h"
 #include "sfx.h"
 #include "touchui.h"
+#include "cheatsaves.h"
 #include <stddef.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
-enum { TAB_CONTROLS, TAB_GAME, TAB_DISPLAY, TAB_SOUND, TAB_SYSTEM, TAB_N };
-enum { PG_TABS, PG_BRIGHT, PG_BUTTONS };   // the tabs, or the screen a row opens
+enum { TAB_CONTROLS, TAB_GAME, TAB_DISPLAY, TAB_SOUND, TAB_SYSTEM, TAB_CHEATS, TAB_N };   // Cheats once unlocked
+enum { PG_TABS, PG_BRIGHT, PG_BUTTONS, PG_POINTS, PG_ENDING };   // the tabs, or the screen a row opens
 enum { ST_OFF, ST_MENU, ST_ASK };
-enum { K_LIST, K_BAR, K_PAGE, K_TIMES };
+enum { K_LIST, K_BAR, K_PAGE, K_TIMES, K_ACTION };   // K_ACTION: A does it (OptHost.cheat)
 
 // A setting: where it is, its field and values, and what the top screen says about it. Text the
 // port writes may name buttons and the console with {AIM}, {RUN}, {ACT}, {LOOK} (the bound
@@ -95,7 +96,7 @@ static const Key s_keys[] = {
 	K("cutscenefov", cutscene_fov, 0, 1), K("togglerun", toggle_run, 0, 1), K("holdstomp", hold_stomp, 0, 1),
 	K("swapattack", swap_attack, 0, 1), K("hwprofile", hwprofile, 0, 2), K("quality", quality, 0, 2),
 	K("framerate", framerate, 0, 2), K("ctrllayout", ctrllayout, 0, 2), K("infstamina", inf_stamina, 0, 1),
-	K("infammo", inf_ammo, 0, 1), K("camera", camera, 0, 1), K("setup", setup, 0, 1), K("ctlseen", ctl_seen, 0, 1),
+	K("infammo", inf_ammo, 0, 1), K("neverdie", never_die, 0, 1), K("cheats", cheats, 0, 1), K("camera", camera, 0, 1), K("setup", setup, 0, 1), K("ctlseen", ctl_seen, 0, 1),
 };
 
 // options.txt files written before these defaults (no "optver" line) take the new defaults of the
@@ -195,6 +196,7 @@ static const char* const BULLET_L[3] = { "As on the PC.", "Twice the rounds.", "
 static const char* const STAMINA_L[2] = { "As on the PC: a long run tires James, sooner when he is hurt.",
                                           "James runs for as long as you like." };
 static const char* const AMMO_L[2] = { "Every shot uses a round.", "Guns never run out." };
+static const char* const NEVERDIE_L[2] = { "James dies when his health runs out.", "James takes damage but never dies." };
 static const char* const STEREO_L[2] = { "The top screen stays flat whatever the slider says.",
                                          "The world gains depth. Text and menus stay on the screen." };
 static const char* const PICTURE_L[2] = { "Edges and texture grain smoothed, as the PC looks at this size.",
@@ -265,6 +267,38 @@ static const char* shadows_note(const Options* o) { return low(o) ? "Low quality
 static const char* fog_note(const Options* o) { return low(o) ? "Low quality draws half as many particles." : NULL; }
 static bool cleared(void) { return s_host.cleared; }
 
+// The Cheats tab: the weapons and the endings need a game in progress (Options from the pause menu),
+// and Born From a Wish has no endings to aim for.
+static bool s_weapons_given;     // Give All Weapons was pressed while the screen is up
+static bool no_game(const Options* o) { (void)o; return !s_host.in_game; }
+static bool no_ending(const Options* o) { (void)o; return !s_host.in_game || s_host.wish; }
+static const char* const ENDINGS[CHEAT_END_N] = { "None", "Leave", "Maria", "In Water", "Rebirth", "Dog", "UFO" };
+static const char* const ENDING_L[CHEAT_END_N] = {
+	"The game picks the ending as it would.",
+	"The last door in the hotel leads to Leave.",
+	"The last door in the hotel leads to Maria.",
+	"The last door in the hotel leads to In Water.",
+	"The chrism, the two books and the goblet: Rebirth.",
+	"The dog key: use it on the door of 312 in the other hotel.",
+	"The blue gem, used twice already: use it in room 312.",
+};
+static const char* weapons_note(const Options* o)
+{
+	(void)o;
+	return !s_host.in_game ? "From the pause menu, in a game." : s_weapons_given ? "Given." : NULL;
+}
+static const char* ending_note(const Options* o)
+{
+	(void)o;
+	static char buf[64];
+	if (!s_host.in_game)
+		return "From the pause menu, in a game.";
+	if (s_host.wish)
+		return "Not in Born From a Wish.";
+	snprintf(buf, sizeof buf, "%s: %s", tr("Now"), tr(ENDINGS[s_host.ending]));
+	return buf;
+}
+
 #define AT(field) .off = offsetof(Options, field)
 static const Setting SETTINGS[] = {
 	// Controls: the camera and the Control Type first, as they change the most
@@ -296,8 +330,6 @@ static const Setting SETTINGS[] = {
 	  .what = "How many rounds a box of ammo holds.", .lines = BULLET_L, .shown = cleared },
 	{ .tab = TAB_GAME, .label = -1, .name = "Infinite Stamina", AT(inf_stamina), .hi = 1, .texts = OFF_ON_TEXT,
 	  .fig = FIG_STAMINA, .what = "Whether running tires James.", .lines = STAMINA_L },
-	{ .tab = TAB_GAME, .label = -1, .name = "Infinite Ammo", AT(inf_ammo), .hi = 1, .texts = OFF_ON_TEXT,
-	  .what = "Whether shots use up rounds.", .lines = AMMO_L },
 	// Display
 	{ .tab = TAB_DISPLAY, .kind = K_PAGE, .label = 2, .name = "Brightness Level", .page = PG_BRIGHT,
 	  .what = "How bright the game's darkness looks." },
@@ -340,9 +372,20 @@ static const Setting SETTINGS[] = {
 	  .what = "Which console the game tunes itself for.", .lines = HARDWARE_L },
 	{ .tab = TAB_SYSTEM, .label = -1, .name = "Layout", AT(ctrllayout), .hi = 2, .texts = HARDWARE,
 	  .what = "Which buttons the controls may use.", .lines = LAYOUT_L },
+	// Cheats (the port's, for testing): shown once the code is entered at the title
+	{ .tab = TAB_CHEATS, .label = -1, .name = "Infinite Ammo", AT(inf_ammo), .hi = 1, .texts = OFF_ON_TEXT,
+	  .what = "Whether shots use up rounds.", .lines = AMMO_L },
+	{ .tab = TAB_CHEATS, .label = -1, .name = "Never Die", AT(never_die), .hi = 1, .texts = OFF_ON_TEXT,
+	  .what = "Whether James can die.", .lines = NEVERDIE_L },
+	{ .tab = TAB_CHEATS, .kind = K_ACTION, .label = -1, .name = "Give All Weapons", .dim = no_game,
+	  .what = "Every weapon, the secret ones too, with ammo.", .note = weapons_note },
+	{ .tab = TAB_CHEATS, .kind = K_PAGE, .label = -1, .name = "Story Point", .page = PG_POINTS,
+	  .what = "Start from a point in the story, with what James has there." },
+	{ .tab = TAB_CHEATS, .kind = K_PAGE, .label = -1, .name = "Ending", .page = PG_ENDING, .dim = no_ending,
+	  .what = "Set up the game for an ending.", .note = ending_note },
 };
 #define N_SETTINGS ((int)(sizeof SETTINGS / sizeof *SETTINGS))
-static const char* const TABS[TAB_N] = { "Controls", "Game", "Display", "Sound", "System" };
+static const char* const TABS[TAB_N] = { "Controls", "Game", "Display", "Sound", "System", "Cheats" };
 
 // ---------------------------------------------------------------- values and text
 
@@ -430,6 +473,8 @@ static bool dimmed(const Setting* s) { return s->dim && s->dim(s_live); }
 
 // ---------------------------------------------------------------- the touch screen
 
+static int n_tabs(void) { return s_live && s_live->cheats ? TAB_N : TAB_N - 1; }
+
 static void build(void)
 {
 	s_n = 0;
@@ -442,10 +487,15 @@ static const char* page_title(int page)
 {
 	if (page == PG_BRIGHT)
 		return msg(2, "Brightness Level");
+	if (page == PG_POINTS)
+		return tr("Story Point");
+	if (page == PG_ENDING)
+		return tr("Ending");
 	return ev_language() == 1 ? "Options" : msg(23, "Options");   // "Option" in English
 }
 
 static int s_touch_answer;          // the question's row on the touch screen: 0 Yes, 1 No
+static int s_list_sel;              // the chosen row of a Cheats list (PG_POINTS, PG_ENDING)
 
 static void touch(void)
 {
@@ -469,13 +519,25 @@ static void touch(void)
 		touchui_menu(TOUI_OPTIONS, page_title(PG_BRIGHT), rows, 1, &s_bright_sel, back, 1);
 		return;
 	}
+	if (s_page == PG_POINTS || s_page == PG_ENDING) {
+		// the Cheats tab's lists: A takes the chosen row (optmenu_update)
+		static const TouiButton prompts[2] = { { "Select", KEY_A }, { "Back", KEY_B } };
+		static const char* list[32];
+		int n = s_page == PG_POINTS ? cheat_save_count : CHEAT_END_N;
+		for (int i = 0; i < n && i < 32; i++)
+			list[i] = tr(s_page == PG_POINTS ? cheat_saves[i].name : ENDINGS[i]);
+		touchui_menu(TOUI_OPTIONS, page_title(s_page), list, n, &s_list_sel, prompts, 2);
+		return;
+	}
 	TouiRow kinds[MAX_ROWS];
 	u64 dim = 0;
 	memset(kinds, 0, sizeof kinds);
 	for (int i = 0; i < s_n; i++) {
 		const Setting* s = s_rows[i];
 		char v[48];
-		if (s->kind == K_PAGE || s->kind == K_BAR)
+		if (s->kind == K_PAGE && s->page == PG_ENDING && !dimmed(s))
+			snprintf(text[i], sizeof text[i], "%s   %s", label(s), tr(ENDINGS[s_host.ending]));
+		else if (s->kind == K_PAGE || s->kind == K_BAR || s->kind == K_ACTION)
 			snprintf(text[i], sizeof text[i], "%s", label(s));
 		else
 			snprintf(text[i], sizeof text[i], "%s   < %s >", label(s), value_name(s, get(s), v, sizeof v));
@@ -485,7 +547,7 @@ static void touch(void)
 			dim |= 1ull << i;
 		rows[i] = text[i];
 	}
-	const TouiMenuExtra extra = { TABS, TAB_N, &s_tab, kinds };
+	const TouiMenuExtra extra = { TABS, n_tabs(), &s_tab, kinds };
 	touchui_menu_full(TOUI_OPTIONS, NULL, rows, s_n, &s_sel, back, 1, dim, 0, &extra);
 }
 
@@ -500,7 +562,7 @@ static void focus(void)
 static void go_tab(int tab)
 {
 	s_page = PG_TABS;
-	s_tab = (tab % TAB_N + TAB_N) % TAB_N;
+	s_tab = (tab % n_tabs() + n_tabs()) % n_tabs();
 	build();
 	s_sel = s_tab_sel[s_tab] < s_n ? s_tab_sel[s_tab] : 0;
 	focus();
@@ -510,6 +572,10 @@ static void go_tab(int tab)
 static void go(int page)
 {
 	s_page = page;
+	if (page == PG_POINTS || page == PG_ENDING) {
+		s_list_sel = page == PG_ENDING ? s_host.ending : 0;
+		s_focus_ms = osGetTime();
+	}
 	if (page == PG_BUTTONS) {
 		// controls.c's Buttons page draws the bottom screen itself, in this screen's menu slot
 		touchui_box(NULL, NULL, 0);
@@ -527,7 +593,8 @@ void optmenu_open(Options* live, const OptHost* host)
 	s_old = *live;
 	s_host = *host;
 	s_state = ST_MENU;
-	go_tab(s_tab);
+	s_weapons_given = false;
+	go_tab(s_tab < n_tabs() ? s_tab : 0);
 }
 
 bool optmenu_active(void) { return s_state != ST_OFF; }
@@ -616,6 +683,44 @@ bool optmenu_update(u32 down)
 			go_tab(s_tab);
 		return true;
 	}
+	if (s_page == PG_POINTS || s_page == PG_ENDING) {
+		int n = s_page == PG_POINTS ? cheat_save_count : CHEAT_END_N;
+		static int shown = -1;
+		if (n && (down & (KEY_DUP | KEY_DDOWN))) {
+			s_list_sel = (s_list_sel + (down & KEY_DDOWN ? 1 : n - 1)) % n;
+			sfx_play(SFX_MENU_MOVE, 1.0f, 0.0f);
+		}
+		if (s_list_sel != shown) {       // moved, or a row was tapped
+			shown = s_list_sel;
+			s_focus_ms = osGetTime();
+			touch();
+		}
+		if (down & KEY_B) {
+			sfx_play(SFX_MENU_CANCEL, 1.0f, 0.0f);
+			shown = -1;
+			go_tab(s_tab);
+			return true;
+		}
+		if ((down & KEY_A) && s_list_sel >= 0 && s_list_sel < n) {
+			sfx_play(SFX_MENU_OK, 1.0f, 0.0f);
+			shown = -1;
+			if (s_page == PG_ENDING) {
+				s_host.ending = s_list_sel;
+				if (s_host.cheat)
+					s_host.cheat(CHEAT_ENDING, s_list_sel);
+				go_tab(s_tab);
+				return true;
+			}
+			// a story point: the settings are kept as they are and the screen closes for the load
+			if (s_host.save && memcmp(s_live, &s_old, sizeof s_old))
+				s_host.save(s_live);
+			close_screen();
+			if (s_host.cheat)
+				s_host.cheat(CHEAT_LOAD, s_list_sel);
+			return false;
+		}
+		return true;
+	}
 	if (s_page == PG_BRIGHT) {
 		// 0x466c30: left and right from 0 to 7, back to the tab with either button
 		int v = s_live->bright + (down & KEY_DRIGHT ? 1 : 0) - (down & KEY_DLEFT ? 1 : 0);
@@ -653,7 +758,17 @@ bool optmenu_update(u32 down)
 		redraw = true;
 	}
 	const Setting* r = s_n ? s_rows[s_sel] : NULL;
-	if (r && r->kind == K_PAGE) {
+	if (r && (r->kind == K_PAGE || r->kind == K_ACTION) && dimmed(r)) {
+		if (down & KEY_A)
+			sfx_play(SFX_MENU_CANCEL, 1.0f, 0.0f);     // not now (the note says why)
+	} else if (r && r->kind == K_ACTION) {
+		if (down & KEY_A) {
+			sfx_play(SFX_MENU_OK, 1.0f, 0.0f);
+			if (s_host.cheat)
+				s_host.cheat(CHEAT_WEAPONS, 0);
+			s_weapons_given = true;
+		}
+	} else if (r && r->kind == K_PAGE) {
 		if (down & KEY_A) {
 			sfx_play(SFX_MENU_OK, 1.0f, 0.0f);
 			go(r->page);
@@ -771,6 +886,8 @@ static void explain(const Setting* s, float t)
 	float bottom = note ? EX_NOTE - 5 : 234;
 	if (s->kind == K_PAGE && s->page == PG_BUTTONS) {
 		explain_buttons();
+	} else if (s->kind == K_ACTION || (s->kind == K_PAGE && s->page != PG_BRIGHT)) {
+		// the Cheats tab's actions and lists: the line above says it all
 	} else if (s->kind == K_PAGE) {
 		// the brightness screen's lines at the level now, and the PC's own line for it
 		for (int k = -190; k < 0xd2; k += 20)
@@ -874,6 +991,15 @@ void optmenu_draw_top(MapDrawFn draw)
 		fig_text(wait ? "Press a button" : keys, 200, 122, 372, 1, true, FONT_CENTER, wait ? FIGC_RED : FIGC_GREY);
 		if (wait)
 			fig_text("START keeps the button it had.", 200, EX_NOTE, 372, 1, false, FONT_CENTER, FIGC_LABEL);
+	} else if (s_page == PG_POINTS && s_list_sel >= 0 && s_list_sel < cheat_save_count) {
+		fig_title(tr("Story Point"), 8);
+		fig_text(tr(cheat_saves[s_list_sel].name), 200, 96, 372, 1, true, FONT_CENTER, FIGC_WHITE);
+		fig_text(tr(cheat_saves[s_list_sel].what), 200, 122, 372, 2, false, FONT_CENTER, FIGC_GREY);
+		fig_text(tr("Starts there in place of the game now."), 200, EX_NOTE, 372, 1, false, FONT_CENTER, FIGC_LABEL);
+	} else if (s_page == PG_ENDING && s_list_sel >= 0 && s_list_sel < CHEAT_END_N) {
+		fig_title(tr("Ending"), 8);
+		fig_text(tr(ENDINGS[s_list_sel]), 200, 96, 372, 1, true, FONT_CENTER, FIGC_WHITE);
+		fig_text(tr(ENDING_L[s_list_sel]), 200, 122, 372, 2, false, FONT_CENTER, FIGC_GREY);
 	} else if (s_state == ST_ASK) {
 		fig_text(msg(89, "Change the settings?"), 200, 110, 372, 2, true, FONT_CENTER, FIGC_WHITE);
 	} else if (s_sel < s_n) {
@@ -897,7 +1023,7 @@ int optmenu_textcheck(FILE* out, Options* live)
 			s_force_layout = lay;
 			for (int i = 0; i < N_SETTINGS; i++) {
 				const Setting* s = &SETTINGS[i];
-				int vals = s->kind == K_PAGE ? 1 : s->hi - s->lo + 1;
+				int vals = s->kind == K_PAGE || s->kind == K_ACTION ? 1 : s->hi - s->lo + 1;
 				for (int k = 0; k < vals; k++)
 					for (int side = 0; side < 2; side++) {
 						// side 1: the settings that bring the notes up (Behind, Low quality)
@@ -905,7 +1031,7 @@ int optmenu_textcheck(FILE* out, Options* live)
 						if (side)
 							o.camera = 1;
 						s_live = &o;
-						if (s->kind != K_PAGE)
+						if (s->kind != K_PAGE && s->kind != K_ACTION)
 							set(s, s->lo + k);
 						char ctx[96], v[48];
 						snprintf(ctx, sizeof ctx, "%s %s layout, %s = %d", LANG[lang], lay ? "New" : "Old", s->name, s->lo + k);

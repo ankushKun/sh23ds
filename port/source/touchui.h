@@ -66,6 +66,18 @@ void touchui_action_attacks(bool on);        // the play page's Action hint read
 enum { TQ_NONE, TQ_HEAL, TQ_WEAPON };
 int touchui_quick(int* item);
 
+// The play page's parts that show only once James first needs them (3DS-only, port/UI.md "The
+// play page"), and stay from then on whatever he has later: the weapon from his first weapon,
+// healing from his first healing item, the Light prompt from the flashlight, condition from his
+// first steps on the town's streets (stage 5), before he meets an enemy; in Born From a Wish the
+// condition shows from the start. Kept in the save file (main.c SaveFile.seen).
+enum { TOUI_SEEN_WEAPON = 1, TOUI_SEEN_HEAL = 2, TOUI_SEEN_LIGHT = 4, TOUI_SEEN_COND = 8,
+       TOUI_SEEN_SAVED = 0x80 };    // SAVED: written by a build that keeps them (older files hold 0)
+u8 touchui_seen(void);                       // the parts shown so far, with TOUI_SEEN_SAVED
+// A new game (TOUI_SEEN_SAVED alone: nothing yet) or a loaded file's byte. A byte without
+// TOUI_SEEN_SAVED (a file from an older build) is taken from what James has and where he is.
+void touchui_seen_set(u8 seen);
+
 // A finger that came down where the screen shows nothing to tap: how far it moved since the last
 // call, in pixels (the behind camera turns with it). False when no such finger is down.
 bool touchui_free_drag(int* dx, int* dy);
