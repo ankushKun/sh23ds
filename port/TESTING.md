@@ -147,7 +147,8 @@ into `.lr3ds/playtest/audit/`.
 
 Every build and checkpoint is tested on a New 3DS (from 2026-10-19). `tools/console/deploy.sh`
 sends a build over Wi-Fi and fetches the logs, with `N3DS_IP` set to the console's address:
-`link` runs `port/sh23ds.3dsx` through the Homebrew Launcher's netloader (Y in the launcher),
+`link` runs `port/sh23ds.3dsx` through the Homebrew Launcher's netloader (Y in the launcher; with
+Docker not running, or `N3DS_LINK=py`, it sends it with `tools/console/netload.py` instead),
 `put <file>` uploads over FTP (ftpd on the console, port 5000), `pull` fetches `perf.txt`, the
 option files and any frame dumps into `.lr3ds/console/`.
 
