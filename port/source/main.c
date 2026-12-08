@@ -1422,7 +1422,9 @@ typedef struct {
 	u8 place;                        // version 6: the save point (m_card_x_msg_e.mes place name)
 	u8 weapon;                       // the weapon in hand (0x1f7d409): 0 not saved (older files),
 	                                 // 0xff bare hands, else its item
-	u8 pad[2];
+	u8 seen;                         // the play page's parts shown so far (touchui.h TOUI_SEEN_*,
+	                                 // 3DS-only); 0 in files from before it (once a pad byte)
+	u8 pad;
 	float boat[2];                   // version 7: the boat stage's time and top speed (prog_boat_get)
 } SaveFile;
 
@@ -1466,6 +1468,7 @@ static bool save_game(void)
 	enemy_killed_get(sv.killed);
 	sv.hp = combat_hp();
 	sv.weapon = combat_weapon_item() ? (u8)combat_weapon_item() : 0xff;
+	sv.seen = touchui_seen();
 	FILE* f = slot_open(s_slot, "wb");
 	if (!f)
 		return false;
@@ -4147,6 +4150,7 @@ static void new_game(void)
 	s_radio_stage = -1;
 	combat_reset();
 	enemy_killed_reset();
+	touchui_seen_set(TOUI_SEEN_SAVED);     // the play page starts with the map alone
 	prog_new_game(s_riddle, s_action);     // FlagInit: difficulty flags, puzzle answers
 	// ItemInit (0x49e980, run after FlagInit): James starts with the photo of Mary (item 20, its bit
 	// set directly) and her letter (ItemGet(0x15)); ItemGet's case 0x14 / 0x15 counts neither.
@@ -4178,6 +4182,7 @@ static void new_game_wish(void)
 	s_radio_stage = -1;
 	combat_reset();
 	enemy_killed_reset();
+	touchui_seen_set(TOUI_SEEN_SAVED);
 	prog_new_game_wish(s_riddle, s_action);
 	memset(&s_warp, 0, sizeof s_warp);
 	s_warp.kind = EV_WARP;
@@ -4302,6 +4307,7 @@ static bool continue_game(void)
 	if (sv.weapon)
 		combat_restore_weapon(sv.weapon == 0xff ? 0 : sv.weapon);
 	}
+	touchui_seen_set(sv.seen);           // an older file's 0: taken from what James has (touchui.h)
 	memset(&s_warp, 0, sizeof s_warp);
 	s_warp.kind = EV_WARP;
 	s_warp.stage = sv.stage;

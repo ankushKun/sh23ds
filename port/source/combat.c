@@ -459,6 +459,18 @@ static bool owns(int w)
 	return ev_item_count(d->item) > 0 || ev_item_count(d->owned_marker) > 0;
 }
 
+bool combat_has_weapon(void)
+{
+	for (int w = pdef()->first; w <= pdef()->last; w++) {
+		const WeaponDef* d = &WEAPONS[w];
+		if (w == W_NONE || w == W_MNONE)
+			continue;
+		if (ev_item_count(d->item) > 0 || (d->owned_marker && ev_item_count(d->owned_marker) > 0))
+			return true;
+	}
+	return false;
+}
+
 bool combat_owns_item(int item)
 {
 	for (int w = W_HANDGUN; w < W_COUNT; w++)

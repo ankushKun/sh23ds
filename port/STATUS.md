@@ -167,7 +167,8 @@ PC's 512 px, mipmaps), `area.idx`; `chr/<folder>/<model>.s3c` + `.s3a` + `tex/`;
 - A first run (`setup.c`, 3DS-only): after the logos, once, Camera and then Control Type side by side
   with their drawings; Control Type is skipped after Behind. The touch screen in the PC front end's look (`touchui.c`): grain, the red selection
   band, button prompts that show the bound button. The play page: the mini map with zoom, condition,
-  the weapon (tap: next weapon), the healing items as quick slots. Messages and subtitles on top
+  the weapon (tap: next weapon), the healing items as quick slots, each part shown from the first
+  time James needs it (3DS-only, `UI.md` "The play page"). Messages and subtitles on top
   by default. The debug page sits behind SELECT twice.
 
 ### Platform and performance

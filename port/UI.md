@@ -69,6 +69,19 @@ The PC's own front end, as on the website: no boxes.
 - Footer: Items, Light (dim without the flashlight), Pause, each with its bound button. The map has
   no prompt: tapping the map is the way to it. The zoom ring is drawn with the map's pictures so the
   map never covers it. The map's red marks are cut to its box, as its picture is.
+- A new game starts with the map alone (3DS-only, for a first, blind play-through). Each part shows
+  the first time James needs it and stays from then on, whatever he has later (`TOUI_SEEN_*` in
+  `touchui.h`, kept in the save file):
+
+  | Part | Shows from |
+  | --- | --- |
+  | Weapon | his first weapon (the plank, with the first Lying Figure) |
+  | Healing | his first healing item (usually a health drink) |
+  | Light prompt | the flashlight |
+  | Condition | his first steps on the town's streets (stage 5), before any enemy: the heartbeat warns of what is coming. In Born From a Wish, from the start |
+
+  The parts that are not shown yet leave their place empty. A save from an earlier build takes them
+  from what James has and where he is.
 ## The item screen
 
 The whole game stands still while it is open (Y): James, enemies, the camera and every program wait,

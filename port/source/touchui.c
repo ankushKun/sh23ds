@@ -3,6 +3,7 @@
 #include "bgm.h"
 #include "combat.h"
 #include "controls.h"
+#include "enemy.h"
 #include "events.h"
 #include "i18n.h"
 #include "font.h"
@@ -62,6 +63,9 @@ static char s_weapon[40];
 static int s_heal[3];                // the healing items' counts (the quick slots)
 static char s_sound[64];             // a sound problem the player should know of (audio_problem)
 static bool s_have_light;
+static u8 s_seen;                    // TOUI_SEEN_*: the play page's parts shown so far
+#define SEEN_ENEMY_NEAR 4000.0f      // a living enemy this close (4 m) counts as met, seen or not
+static bool s_seen_legacy;           // a file from before s_seen: condition follows a weapon
 static bool s_act_attack;          // Action attacks now (touchui_action_attacks)
 static int s_quick, s_quick_item;    // a quick slot tapped, for touchui_quick
 typedef struct {                     // the first run's two choices (touchui_choices)
@@ -1082,59 +1086,65 @@ static void draw_play(bool waiting)
 		text(FONT_SMALL, 110, 8, line, FONT_CENTER, 0xe03020ff, 0xe03020ff);
 	}
 
-	// condition
-	static const char* const word[3] = { "Fine", "Caution", "Danger" };
-	static const u32 col[3] = { 0x40d040ff, 0xe0c030ff, 0xe03020ff };
-	int c = s_cond < 0 ? 0 : s_cond;
-	label(224, 6, "Condition", FONT_LEFT);
-	rect(222, 19, 314, 55, PANEL, PANEL);
-	outline(222, 19, 314, 55, RULE);
-	static const float beat[] = { 0, 0, 0.1f, -0.15f, 0.1f, 0, 0, 0.05f, -0.9f, 0.7f, -0.1f, 0, 0.12f, 0.18f, 0.08f, 0, 0 };
-	const int nb = (int)(sizeof beat / sizeof *beat);
-	float amp = c == 0 ? 15.0f : c == 1 ? 11.0f : 7.0f, step = 86.0f / (nb - 1);
-	for (int i = 0; i + 1 < nb; i++)
-		line(225 + i * step, 37 + beat[i] * amp, 225 + (i + 1) * step, 37 + beat[i + 1] * amp, 1.4f, col[c]);
-	text(FONT_BIG, 268, 58, word[c], FONT_CENTER, col[c], col[c]);
+	// condition (each part of the right column only once James has needed it: TOUI_SEEN_*)
+	if ((s_seen & TOUI_SEEN_COND) || prog_chapter() == 1) {     // Born From a Wish: always
+		static const char* const word[3] = { "Fine", "Caution", "Danger" };
+		static const u32 col[3] = { 0x40d040ff, 0xe0c030ff, 0xe03020ff };
+		int c = s_cond < 0 ? 0 : s_cond;
+		label(224, 6, "Condition", FONT_LEFT);
+		rect(222, 19, 314, 55, PANEL, PANEL);
+		outline(222, 19, 314, 55, RULE);
+		static const float beat[] = { 0, 0, 0.1f, -0.15f, 0.1f, 0, 0, 0.05f, -0.9f, 0.7f, -0.1f, 0, 0.12f, 0.18f, 0.08f, 0, 0 };
+		const int nb = (int)(sizeof beat / sizeof *beat);
+		float amp = c == 0 ? 15.0f : c == 1 ? 11.0f : 7.0f, step = 86.0f / (nb - 1);
+		for (int i = 0; i + 1 < nb; i++)
+			line(225 + i * step, 37 + beat[i] * amp, 225 + (i + 1) * step, 37 + beat[i + 1] * amp, 1.4f, col[c]);
+		text(FONT_BIG, 268, 58, word[c], FONT_CENTER, col[c], col[c]);
+	}
 
 	// the weapon: "name  loaded / spare", the name, then the rounds below it
-	char name[40], rounds[24] = "";
-	snprintf(name, sizeof name, "%s", s_weapon);
-	char* gap = strstr(name, "  ");
-	if (gap) {
-		*gap = 0;
-		for (gap += 2; *gap == ' '; gap++)
-			;
-		snprintf(rounds, sizeof rounds, "%s", gap);
-	}
-	label(224, 80, "Weapon", FONT_LEFT);
-	if (name[0]) {
-		int f = font_width_px(FONT_BIG, name) > 80.0f ? FONT_SMALL : FONT_BIG;
-		text_lit(f, 224, 94 + (f == FONT_SMALL ? 2 : 0), name, FONT_LEFT, s_white);
-		if (rounds[0])
-			text(FONT_SMALL, 224, 110, rounds, FONT_LEFT, s_grey_top, s_grey_bottom);
-		arrow(309, 101, 1, 0, 3.5f, RING);
-		u32 k = bound(ACT_WEAPON_NEXT);
-		if (k)
-			hit(220, 76, 318, 124, HIT_KEY, 0, 0, k);
-		else
-			hit(220, 76, 318, 124, HIT_QUICK, 0, 0, 0);    // unbound: the tap is the next weapon itself
-	} else {
-		text(FONT_SMALL, 224, 96, "None", FONT_LEFT, DIM, DIM);
+	if (s_seen & TOUI_SEEN_WEAPON) {
+		char name[40], rounds[24] = "";
+		snprintf(name, sizeof name, "%s", s_weapon);
+		char* gap = strstr(name, "  ");
+		if (gap) {
+			*gap = 0;
+			for (gap += 2; *gap == ' '; gap++)
+				;
+			snprintf(rounds, sizeof rounds, "%s", gap);
+		}
+		label(224, 80, "Weapon", FONT_LEFT);
+		if (name[0]) {
+			int f = font_width_px(FONT_BIG, name) > 80.0f ? FONT_SMALL : FONT_BIG;
+			text_lit(f, 224, 94 + (f == FONT_SMALL ? 2 : 0), name, FONT_LEFT, s_white);
+			if (rounds[0])
+				text(FONT_SMALL, 224, 110, rounds, FONT_LEFT, s_grey_top, s_grey_bottom);
+			arrow(309, 101, 1, 0, 3.5f, RING);
+			u32 k = bound(ACT_WEAPON_NEXT);
+			if (k)
+				hit(220, 76, 318, 124, HIT_KEY, 0, 0, k);
+			else
+				hit(220, 76, 318, 124, HIT_QUICK, 0, 0, 0);    // unbound: the tap is the next weapon itself
+		} else {
+			text(FONT_SMALL, 224, 96, "None", FONT_LEFT, DIM, DIM);
+		}
 	}
 
 	// the quick slots: the three healing items
-	static const char* const heal[3] = { "Drink", "First Aid", "Ampoule" };
-	label(224, 132, "Healing", FONT_LEFT);
-	for (int i = 0; i < 3; i++) {
-		float y = 146 + 18 * i;
-		bool have = s_heal[i] > 0;
-		u32 t = have ? s_grey_top : DIM, b = have ? s_grey_bottom : DIM;
-		text(FONT_SMALL, 224, y + 3, heal[i], FONT_LEFT, t, b);
-		char n[8];
-		snprintf(n, sizeof n, "x%d", s_heal[i]);
-		text(FONT_SMALL, 312, y + 3, n, FONT_RIGHT, t, b);
-		if (have && !waiting)
-			hit(220, y, 318, y + 18, HIT_QUICK, 0, 0, (u32)(i + 1));
+	if (s_seen & TOUI_SEEN_HEAL) {
+		static const char* const heal[3] = { "Drink", "First Aid", "Ampoule" };
+		label(224, 132, "Healing", FONT_LEFT);
+		for (int i = 0; i < 3; i++) {
+			float y = 146 + 18 * i;
+			bool have = s_heal[i] > 0;
+			u32 t = have ? s_grey_top : DIM, b = have ? s_grey_bottom : DIM;
+			text(FONT_SMALL, 224, y + 3, heal[i], FONT_LEFT, t, b);
+			char n[8];
+			snprintf(n, sizeof n, "x%d", s_heal[i]);
+			text(FONT_SMALL, 312, y + 3, n, FONT_RIGHT, t, b);
+			if (have && !waiting)
+				hit(220, y, 318, y + 18, HIT_QUICK, 0, 0, (u32)(i + 1));
+		}
 	}
 
 	if (waiting) {
@@ -1147,11 +1157,17 @@ static void draw_play(bool waiting)
 		return;
 	}
 	// the map is the map itself: a tap on it opens it, so it has no prompt. Action says what a
-	// press does now: attack (the weapon up) or check
+	// press does now: attack (the weapon up) or check. Light only once James has had the flashlight
 	char labels[4][16] = { "Check", "Items", "Light", "Pause" };
 	if (s_act_attack)
 		snprintf(labels[0], sizeof labels[0], "Attack");
 	u32 keys[4] = { bound(ACT_ACTION), bound(ACT_ITEMS), bound(ACT_FLASHLIGHT), KEY_START };
+	if (!(s_seen & TOUI_SEEN_LIGHT)) {
+		memcpy(labels[2], labels[3], sizeof labels[2]);
+		keys[2] = keys[3];
+		footer(labels, keys, 3, 0);
+		return;
+	}
 	footer(labels, keys, 4, s_have_light ? 0 : 4);
 }
 
@@ -1238,6 +1254,29 @@ static void status_check(void)
 		snprintf(s_sound, sizeof s_sound, "%s", sound ? sound : "");
 		s_dirty = true;
 	}
+	// the parts of the page James has needed so far (touchui.h TOUI_SEEN_*): they never go again
+	u8 seen = s_seen;
+	bool armed = item != 0 || combat_has_weapon();
+	if (armed)
+		seen |= TOUI_SEEN_WEAPON;
+	if (heal[0] > 0 || heal[1] > 0 || heal[2] > 0)
+		seen |= TOUI_SEEN_HEAL;
+	if (light)
+		seen |= TOUI_SEEN_LIGHT;
+	// condition: the moment James first walks onto the town's streets (stage 5, Stg_town_east, after
+	// the forest path), before any enemy, so its heartbeat promises what is coming; elsewhere (Born
+	// From a Wish starts in stage 53) the first enemy close by or one James can lock on to, or a blow
+	// he never saw coming. An older file with a weapon has met the first Lying Figure, which brings
+	// the plank (EvProgFirstMonsterStart 0x59da20)
+	int stage = ev_stage();
+	Enemy* cand[1];
+	if ((stage >= 5 && stage < 53) || combat_candidates(cand, 1) > 0 || enemy_nearest(pl.x, pl.z) < SEEN_ENEMY_NEAR ||
+	    hp < max || (s_seen_legacy && armed))
+		seen |= TOUI_SEEN_COND;
+	if (seen != s_seen) {
+		s_seen = seen;
+		s_dirty = true;
+	}
 	if (cond != s_cond || strcmp(weapon, s_weapon) || memcmp(heal, s_heal, sizeof heal) || light != s_have_light) {
 		s_cond = cond;
 		memcpy(s_weapon, weapon, sizeof s_weapon);
@@ -1245,6 +1284,15 @@ static void status_check(void)
 		s_have_light = light;
 		s_dirty = true;
 	}
+}
+
+u8 touchui_seen(void) { return s_seen | TOUI_SEEN_SAVED; }
+
+void touchui_seen_set(u8 seen)
+{
+	s_seen_legacy = !(seen & TOUI_SEEN_SAVED);
+	s_seen = seen & (TOUI_SEEN_WEAPON | TOUI_SEEN_HEAL | TOUI_SEEN_LIGHT | TOUI_SEEN_COND);
+	s_dirty = true;
 }
 
 void touchui_action_attacks(bool on)
