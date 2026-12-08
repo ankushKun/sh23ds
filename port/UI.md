@@ -82,6 +82,14 @@ The PC's own front end, as on the website: no boxes.
 
   The parts that are not shown yet leave their place empty. A save from an earlier build takes them
   from what James has and where he is.
+- The heartbeat moves as a monitor's does (3DS-only, `touchui.c` `ekg`; the PC's item screen draws
+  its line still): a bright point sweeps the beat left to right and the line fades behind it, then a
+  pause until the next sweep. Faint scan lines behind it light up with the same fade, the line has a
+  glow, and the box's inner edge a vignette, all in the condition's colour; the box and its word
+  brighten as the point passes the tall stroke. From full health to none, the sweep goes from 1.0 s
+  to 0.5 s and the pause from 0.58 s to 0.08 s. While it shows, the touch screen is drawn 30 times a
+  second (15 on the original 3DS) instead of only on a change.
+
 ## The item screen
 
 The whole game stands still while it is open (Y): James, enemies, the camera and every program wait,
