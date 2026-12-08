@@ -68,8 +68,7 @@ The PC's own front end, as on the website: no boxes.
   Use does; dim when there are none).
 - Footer: Items, Light (dim without the flashlight), Pause, each with its bound button. The map has
   no prompt: tapping the map is the way to it. The zoom ring is drawn with the map's pictures so the
-  map never covers it.
-
+  map never covers it. The map's red marks are cut to its box, as its picture is.
 ## The item screen
 
 The whole game stands still while it is open (Y): James, enemies, the camera and every program wait,
