@@ -95,8 +95,13 @@ The PC's own front end, as on the website: no boxes.
   pause until the next sweep. Faint scan lines behind it light up with the same fade, the line has a
   glow, and the box's inner edge a vignette, all in the condition's colour; the box and its word
   brighten as the point passes the tall stroke. From full health to none, the sweep goes from 1.0 s
-  to 0.5 s and the pause from 0.58 s to 0.08 s. While it shows, the touch screen is drawn 30 times a
-  second (15 on the original 3DS) instead of only on a change.
+  to 0.5 s and the pause from 0.58 s to 0.08 s. While it shows, its corner of the screen (x from 216,
+  y to 76, `touchui.c` `COND_X0`) is drawn again 30 times a second (15 on the original 3DS), alone
+  and cut to that corner, over the page drawn last; the whole page is drawn only on a change, or
+  when the grain flickers on the New 3DS. The three glow layers share one set of mitres per point. In
+  Azahar (the er05 save point, health 60, `perflog 1`), the touch screen's CPU time per frame went
+  from 0.53 ms to 0.33 ms on the New 3DS (0.11 ms without the heartbeat) and from 0.44 ms to 0.22 ms
+  on the original 3DS.
 
 ## The item screen
 

@@ -1104,11 +1104,11 @@ static float ekg_mask(const EkgClock* k, float x)
 	return m < 0.0f ? 0.0f : m;
 }
 
-// A line through n points with a colour at each, joined with mitres so the see-through glow layers
-// don't double up where the strokes meet.
-static void ekg_strip(const float* px, const float* py, const u32* pc, int n, float w)
+// Each point's mitre for a line through n points: the offset to the stroke's edge per unit of half
+// width, so the see-through glow layers don't double up where the strokes meet. Worked out once and
+// shared by the three layers, which differ only in width.
+static void ekg_mitres(const float* px, const float* py, int n, float* mx, float* my)
 {
-	float ox[64], oy[64];
 	for (int i = 0; i < n; i++) {
 		int a = i > 0 ? i - 1 : i, b = i + 1 < n ? i + 1 : i;
 		float nx = 0.0f, ny = 0.0f;
@@ -1125,9 +1125,18 @@ static void ekg_strip(const float* px, const float* py, const u32* pc, int n, fl
 		// the mitre's length over the stroke's half width: 1 / cos(half the turn), at most 2
 		float dx = px[b] - px[a], dy = py[b] - py[a], dl = sqrtf(dx * dx + dy * dy);
 		float c = dl > 0.001f ? fabsf(nx * -dy / dl + ny * dx / dl) : 1.0f;
-		float m = w * 0.5f / (c < 0.5f ? 0.5f : c);
-		ox[i] = nx * m, oy[i] = ny * m;
+		float m = 1.0f / (c < 0.5f ? 0.5f : c);
+		mx[i] = nx * m, my[i] = ny * m;
 	}
+}
+
+// A line of width w through n points with a colour at each, along their mitres (ekg_mitres).
+static void ekg_strip(const float* px, const float* py, const float* mx, const float* my, const u32* pc,
+                      int n, float w)
+{
+	float ox[64], oy[64];
+	for (int i = 0; i < n; i++)
+		ox[i] = mx[i] * w * 0.5f, oy[i] = my[i] * w * 0.5f;
 	for (int i = 0; i + 1 < n; i++) {
 		tri3(px[i] + ox[i], py[i] + oy[i], pc[i], px[i] - ox[i], py[i] - oy[i], pc[i],
 		     px[i + 1] - ox[i + 1], py[i + 1] - oy[i + 1], pc[i + 1]);
@@ -1138,11 +1147,14 @@ static void ekg_strip(const float* px, const float* py, const u32* pc, int n, fl
 
 static void ekg_disc(float cx, float cy, float r, u32 in, u32 out)
 {
-	const int n = 14;
-	for (int i = 0; i < n; i++) {
-		float a0 = i * 6.2831853f / n, a1 = (i + 1) * 6.2831853f / n;
-		tri3(cx, cy, in, cx + cosf(a0) * r, cy + sinf(a0) * r, out, cx + cosf(a1) * r, cy + sinf(a1) * r, out);
-	}
+	enum { N = 14 };
+	static float ring[N + 1][2];         // the circle's points, worked out on the first call
+	if (!ring[0][0])
+		for (int i = 0; i <= N; i++)
+			ring[i][0] = cosf(i * 6.2831853f / N), ring[i][1] = sinf(i * 6.2831853f / N);
+	for (int i = 0; i < N; i++)
+		tri3(cx, cy, in, cx + ring[i][0] * r, cy + ring[i][1] * r, out, cx + ring[i + 1][0] * r,
+		     cy + ring[i + 1][1] * r, out);
 }
 
 // One stretch of the trace, x from x0 to x1 (all on one side of the point), in its three layers.
@@ -1184,10 +1196,12 @@ static void ekg_trace(const EkgClock* k, float x0, float x1, float mid, float am
 	}
 	static const float WIDTH[3] = { 7.0f, 3.6f, 1.5f }, ALPHA[3] = { 0.13f, 0.30f, 1.0f }, WHITE[3] = { 0.0f, 0.1f, 0.4f };
 	u32 pc[64];
+	float mx[64], my[64];
+	ekg_mitres(px, py, n, mx, my);
 	for (int layer = 0; layer < 3; layer++) {
 		for (int i = 0; i < n; i++)
 			pc[i] = ekg_col(col, bright, WHITE[layer], ALPHA[layer] * m[i]);
-		ekg_strip(px, py, pc, n, WIDTH[layer]);
+		ekg_strip(px, py, mx, my, pc, n, WIDTH[layer]);
 	}
 }
 
@@ -1267,6 +1281,23 @@ static float ekg(float bx0, float by0, float bx1, float by1, int cond)
 	return bright;
 }
 
+// The play page's top right corner, which holds the condition and nothing else: when only the
+// heartbeat has moved, touchui_frame draws this corner alone and leaves the rest of the screen as
+// it is, instead of building and filling the whole page 30 times a second.
+#define COND_X0 216
+#define COND_Y1 76
+
+// The condition: its label, the heartbeat and its word, which brightens with the beat.
+static void draw_condition(void)
+{
+	static const char* const word[3] = { "Fine", "Caution", "Danger" };
+	static const u32 col[3] = { 0x40d040ff, 0xe0c030ff, 0xe03020ff };
+	int c = s_cond < 0 ? 0 : s_cond;
+	label(224, 6, "Condition", FONT_LEFT);
+	u32 w = ekg_col(col[c], ekg(222, 19, 314, 55, c), 0.0f, 1.0f);
+	text(FONT_BIG, 268, 58, word[c], FONT_CENTER, w, w);
+}
+
 // In play (port/UI.md, "The play page"): the map around James (a tap opens the map screen, the
 // ring in its corner zooms), his condition the way the PC's item screen shows it (a heartbeat
 // line in the condition's colour: Fine green, Caution yellow, Danger red, with its word), the
@@ -1313,14 +1344,8 @@ static void draw_play(bool waiting)
 	}
 
 	// condition (each part of the right column only once James has needed it: TOUI_SEEN_*)
-	if ((s_seen & TOUI_SEEN_COND) || prog_chapter() == 1) {     // Born From a Wish: always
-		static const char* const word[3] = { "Fine", "Caution", "Danger" };
-		static const u32 col[3] = { 0x40d040ff, 0xe0c030ff, 0xe03020ff };
-		int c = s_cond < 0 ? 0 : s_cond;
-		label(224, 6, "Condition", FONT_LEFT);
-		u32 w = ekg_col(col[c], ekg(222, 19, 314, 55, c), 0.0f, 1.0f);
-		text(FONT_BIG, 268, 58, word[c], FONT_CENTER, w, w);
-	}
+	if ((s_seen & TOUI_SEEN_COND) || prog_chapter() == 1)       // Born From a Wish: always
+		draw_condition();
 
 	// the weapon: "name  loaded / spare", the name, then the rounds below it
 	if (s_seen & TOUI_SEEN_WEAPON) {
@@ -1578,11 +1603,12 @@ void touchui_frame(void)
 			s_dirty = true;
 		}
 	}
-	if (s_ekg_drawn) {                       // the heartbeat moves: 30 times a second, 15 on the original 3DS
+	bool beat = false;                       // the heartbeat moves: 30 times a second, 15 on the original 3DS
+	if (s_ekg_drawn) {
 		int f = (int)(now / (SYSCLOCK_ARM11 / (profile_new() ? 30 : 15)));
 		if (f != s_ekg_frame) {
 			s_ekg_frame = f;
-			s_dirty = true;
+			beat = true;
 		}
 	}
 	static int s_lang_drawn;
@@ -1590,14 +1616,19 @@ void touchui_frame(void)
 		s_lang_drawn = ev_language();
 		s_dirty = true;
 	}
-	if (!s_dirty || s_debug)
+	if ((!s_dirty && !beat) || s_debug)
 		return;
+	bool corner = !s_dirty;                  // only the heartbeat moved: its corner alone (COND_X0)
 	s_dirty = false;
 	s_ekg_drawn = false;
-	s_nsolid = s_ntext = s_nhits = s_nimage = s_nimages = 0;
+	s_nsolid = s_ntext = s_nimage = s_nimages = 0;
+	if (!corner)
+		s_nhits = 0;                         // the page's taps stay as the last full page left them
 	backdrop();
 	int m = top_menu();
-	if (s_movie)
+	if (corner)
+		draw_condition();
+	else if (s_movie)
 		draw_movie();
 	else if (s_ch.on)
 		draw_choices();
@@ -1621,9 +1652,14 @@ void touchui_frame(void)
 
 	// the GPU reads the vertices from memory: write them out of the CPU's data cache first
 	GSPGPU_FlushDataCache(s_verts, MAX_VERTS * sizeof(Vert));
-	C3D_RenderTargetClear(s_target, C3D_CLEAR_ALL, BG, 0);
+	if (!corner)
+		C3D_RenderTargetClear(s_target, C3D_CLEAR_ALL, BG, 0);
 	C3D_FrameDrawOn(s_target);
 	bind_ui();
+	// the corner alone: the rest of the target keeps the last full page. The target is the screen
+	// turned a quarter (Mtx_OrthoTilt): screen (x, y) is the target's (240 - y, 320 - x)
+	if (corner)
+		C3D_SetScissor(GPU_SCISSOR_NORMAL, 240 - COND_Y1, 0, 240, 320 - COND_X0);
 	C3D_TexEnv* env = C3D_GetTexEnv(0);
 	if (s_nsolid) {
 		C3D_TexEnvInit(env);
@@ -1652,6 +1688,8 @@ void touchui_frame(void)
 		C3D_TexBind(0, font_texture());
 		C3D_DrawArrays(GPU_TRIANGLES, IMAGE_END, s_ntext);
 	}
+	if (corner)
+		C3D_SetScissor(GPU_SCISSOR_DISABLE, 0, 0, 0, 0);   // nothing after this may be cut to the corner
 }
 
 // ---------------------------------------------------------------- input
