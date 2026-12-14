@@ -4,9 +4,10 @@ Goal: Silent Hill 2 Director's Cut (PC) running natively on the New 3DS and, wit
 original 3DS (real hardware and Azahar), as an installable `.cia` / `.3dsx` that uses the player's own
 game data, with the Enhanced Edition's fixes folded in where they apply.
 
-Last updated 2026-10-30: the Picture's soft pass and the 2x2 supersampling (`VISUALS.md`), after the
-textures at the PC's sizes and 0.2.2's fixes for the players' reports (sources and triage kept locally
-in `.triage/`).
+Last updated 2026-12-09: the fixes for the players' reports on 0.3.0 (the plan and triage kept locally
+in `.triage/`): locked loot, the labyrinth lift, the flashlight's battery and the map, James' busy
+state against enemies, the play page's problem line for old packs. Before that, 2026-10-30: the
+Picture's soft pass and the 2x2 supersampling (`VISUALS.md`).
 
 ## Where it stands
 
@@ -201,6 +202,12 @@ tree after the players' reports):
   on beginner, hard and extra riddle levels (`run_levels.sh`, 17 of 17 each). Nothing of these fixes has run on a
   console yet.
 
+- 2026-12-09, the fixes for the players' reports on 0.3.0, on a fresh native pack: smoke run 12 of 12
+  on both the old and the new build, the teleport chain 17 of 17 (the prison and lift chapter
+  included, with the battery now turning the beam off), and before/after captures of each fix
+  (`.lr3ds/media`, local). A nurse beside James now leaves 2.5 s between blows where it left about
+  1 s, and the red veil no longer stays up between them; the lift's maps move through the ride and
+  its bottom room is drawn. Azahar only; console run pending.
 - 2026-10-31, the controls: one layout on both consoles (L aim, R quick turn, the D-Pad look, next
   weapon, quick heal, map; no D-Pad walking), Quick heal (the cancel sound when it can't), the play
   page's Attack / Check hint, Look as a toggle by default, Aim and Action pressed together attacking
@@ -360,7 +367,9 @@ Ordered by weight. Each line names where the work starts.
 - Stage room code still missing (`prog_stagefn.c`): stage 12's fade (526), stage 22's ambient sounds
   (216), stage 28 room 0x5d's ambience, stage 36's room code (365, model 0x41c), Laura's model in
   stage 14 (0x104, motion 0xb55, and 0x408), stage 32 room 0x72's timer and room 0x68's sound, the
-  labyrinth lift's sounds (0x4655 / 0x4656) and its gate shake. None gates the critical path.
+  labyrinth lift's sounds (0x4655 / 0x4656) and its gate shake. None gates the critical path. The lift
+  moves its maps (ps67..ps69, 0x47d710) as the PC does; the behind camera's rays (`camray.c`) still
+  test those maps where they were loaded, not where they are drawn.
 - Enemies (`enemy.c`): Mannequin event drops and ceiling drops (status 10 / 11 stand instead), confused
   enemies fighting each other, the Abstract Daddy's confuse state, the oni's Hyper Spray reaction,
   creepers climbing from a wall onto the ceiling or slopes, Eddie's deepest cover (0x4aa800; the freezer's
@@ -454,7 +463,10 @@ Ordered by weight. Each line names where the work starts.
   moves James), where the PC binds keys of its own and its direction keys walk him; View Control
   defaults to Switch. Quick heal (D-Pad left) has no PC key, and an Action press during the raise is
   kept for the moment the weapon is ready (`s_raise_press`). The first run ends on a Controls page
-  (`setup.c`), shown once to players who had made the choices before it.
+  (`setup.c`), shown once to players who had made the choices before it. Analog Walk/Run runs past a
+  tilt of 110 and walks again only below 95 (`move_keys`, 3DS-only: the Circle Pad's reading wanders
+  at a steady tilt); the 110 itself has no PC address yet. The play page's Action prompt says Stomp
+  with a downed enemy in reach, on the Aim button until Aim is held, then on Action (3DS-only).
 - James' death (`combat.c` `die_range`): the PC's choice of damage motion for the killing blow is in
   the encrypted 0x56e456 (after 0x534700); the port plays the knockdown (anime 112, which ends
   standing again) from the set's fall to its last frame on the floor and holds it there, as the PC
@@ -462,14 +474,16 @@ Ordered by weight. Each line names where the work starts.
   where the PC chooses among 121 to 130 (122 and 123 last about 0.6 s, 121 holds him 1.2 s) inside
   the encrypted 0x534700; the v1.0 exe would show the choice. After a blow James can't be hurt
   again for a second (`s_invuln`), a timer with no PC address: 0x5350d0 shows none, and the PC's
-  damage motion (0x1fbad18) may be the whole of it. A swing does not play back off a wall
+  damage motion (0x1fbad18) may be the whole of it. The PC's busy state is ported (0x542e00,
+  `combat_james_busy`): no enemy starts an attack or a grab during the damage motion or the 2 s after
+  it ends (0x1fbacdc, 0x547bf0), and only a blow that starts the damage motion turns into a hold. A swing does not play back off a wall
   (0x5350d0 with +0x124 2 or 3), only off an enemy.
 - Model parts (`combat_set_parts`, `demo.c`): James' left hand reads the port's states for the PC's
   upper-body ones, so walking into a wall counts as walking, being held as DAMAGE, a reload as ATTACK,
   every scene as EVENT with a non-standing motion, and the plank's two-handed frames 8..21 count from the
   start of the port's heavy swing clip; his status bit 0x8000, which also hides the flashlight, isn't
-  kept. Pyramid Head's one part (pose 3) always shows, where 0x53d3d0 hides it in his setup state 0xc
-  and in some events. Packs made before the converter kept the pose index get the parts of every
+  kept. Pyramid Head's Great Knife (pose 3) follows 0x53d3d0: hidden behind the bars (status 0xc) and
+  in the closet scene (sankaku), shown otherwise. Packs made before the converter kept the pose index get the parts of every
   swapping model (`lll`, `hll`, `hhl`, `hhh` James and `lxx_mar`) from a layout table.
 - Options (`optmenu.c`): the PC's pages and their layout (0x461600, 0x464eb0, the panel 0x45e750)
   give way to the port's five tabs and its top-screen explainer (`UI.md` "Options"); the settings,
@@ -510,7 +524,7 @@ around the boat are not.
   (25, 33, 44); all six have icons. The DC dropped the model table entries of the plank, the radio,
   the piece of hair, Mary's letter, the old bronze key and the revolver; the converter finds those
   by the kind each model file names (`stagemodels.py`). A pack built before 2026-12-07 has neither
-  those models nor the icons. Born From a Wish uses its own sheet (itemmenux.tex, 0x475fa0's table at
+  those models nor the icons, and has no `pack.txt`, so the play page asks for a new pack. Born From a Wish uses its own sheet (itemmenux.tex, 0x475fa0's table at
   0x7f6748 / 0x7f6700).
 - Examine shows a picture for Mary's letter (p_letterm, blank p_letterm_w after flag 626, with item
   message 0xcf / 0xd0) and photo (pic/item/x_mary_p) as the PC's item menu does (0x471590 case 9,

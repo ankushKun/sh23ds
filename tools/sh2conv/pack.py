@@ -48,6 +48,8 @@ def is_extra(rel):
 
 
 LIST = 'files.txt'
+# pack.txt's format (Packer.finish): 2 is the first stamped pack (the item icons and menu models)
+PACK_FORMAT = 2
 
 
 def write_list(out):
@@ -239,6 +241,11 @@ class Packer:
         raise KeyError(sid)
 
     def finish(self):
+        # pack.txt: the format of what the converters wrote, which sh23ds compares with the format it
+        # reads (port/source/nodata.c, PACK_FORMAT_NEEDED) and asks for a new pack when it is older.
+        # Raise PACK_FORMAT whenever a converter changes what the app needs.
+        with open(os.path.join(self.out, 'pack.txt'), 'w') as f:
+            f.write('format %d\n' % PACK_FORMAT)
         log = os.path.join(self.out, 'ee_used.txt')
         if os.path.exists(log) and os.path.getsize(log):
             lines = sorted(set(open(log).read().splitlines()))

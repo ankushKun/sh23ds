@@ -330,6 +330,8 @@ static void turn(Mtx34* L, float ax, float ay, float az)
 // 135 (cos(theta) - 1), stopping at theta = 3 pi. The stairway key in the box (0x747): bone 0 turns
 // about z by theta and goes round x = -135 sin(theta - pi/4) - 103, y = 135 cos(theta - pi/4) -
 // 103, stopping at theta = 11 pi / 4.
+static bool stay_turned(int kind);
+
 static void pose(Character* c, int kind, float t)
 {
 	static Mtx34 world[CHR_MAX_BONES];
@@ -354,9 +356,13 @@ static void pose(Character* c, int kind, float t)
 			L.m[0][3] = -135.0f * sinf(th - (float)M_PI / 4.0f) - 103.0f;
 			L.m[1][3] = 135.0f * cosf(th - (float)M_PI / 4.0f) - 103.0f;
 		}
+		// The PC turns each bone by pi before its offset (0x554710, then 0x538b80 / 0x538c30); the
+		// port turns the whole model after, so a turned model's x and z offsets go the other way. The
+		// labyrinth lift's gate (0x530) slid its leaves shut where the PC opens them.
+		float sx = stay_turned(kind) ? -1.0f : 1.0f;
 		for (int k = 0; k < 12; k++)
 			if (s_bone[k].kind == kind && s_bone[k].bone == (int)b)
-				L.m[0][3] += s_bone[k].d[0], L.m[1][3] += s_bone[k].d[1], L.m[2][3] += s_bone[k].d[2];
+				L.m[0][3] += sx * s_bone[k].d[0], L.m[1][3] += s_bone[k].d[1], L.m[2][3] += sx * s_bone[k].d[2];
 		if (c->parents[b] == 255)
 			world[b] = L;
 		else

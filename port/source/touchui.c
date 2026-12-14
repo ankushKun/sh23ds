@@ -9,6 +9,7 @@
 #include "font.h"
 #include "itemview.h"
 #include "map.h"
+#include "nodata.h"
 #include "prog.h"
 #include "prog_int.h"
 #include "profile.h"
@@ -65,11 +66,12 @@ static int s_ekg_frame;
 static char s_weapon[40];
 static int s_heal[3];                // the healing items' counts (the quick slots)
 static char s_sound[64];             // a sound problem the player should know of (audio_problem)
+static char s_problem[64];           // before it: a room that won't load (touchui_problem)
 static bool s_have_light;
 static u8 s_seen;                    // TOUI_SEEN_*: the play page's parts shown so far
 #define SEEN_ENEMY_NEAR 4000.0f      // a living enemy this close (4 m) counts as met, seen or not
 static bool s_seen_legacy;           // a file from before s_seen: condition follows a weapon
-static bool s_act_attack;          // Action attacks now (touchui_action_attacks)
+static int s_act_attack;           // what Action does now (touchui_action_attacks)
 static int s_quick, s_quick_item;    // a quick slot tapped, for touchui_quick
 typedef struct {                     // the first run's two choices (touchui_choices)
 	bool on;
@@ -1369,8 +1371,12 @@ static void draw_play(bool waiting)
 	// press does now: attack (the weapon up) or check. Light only once James has had the flashlight
 	char labels[4][16] = { "Check", "Items", "Light", "Pause" };
 	if (s_act_attack)
-		snprintf(labels[0], sizeof labels[0], "Attack");
+		snprintf(labels[0], sizeof labels[0], s_act_attack == 1 ? "Attack" : "Stomp");
 	u32 keys[4] = { bound(ACT_ACTION), bound(ACT_ITEMS), bound(ACT_FLASHLIGHT), KEY_START };
+	// a downed enemy in reach with the weapon down: the stomp starts with Aim (A alone only checks),
+	// and once Aim is held the prompt moves to Action
+	if (s_act_attack == 2)
+		keys[0] = bound(ACT_AIM);
 	if (!(s_seen & TOUI_SEEN_LIGHT)) {
 		memcpy(labels[2], labels[3], sizeof labels[2]);
 		keys[2] = keys[3];
@@ -1456,8 +1462,13 @@ static void status_check(void)
 	}
 	int heal[3] = { ev_item_count(1), ev_item_count(2), ev_item_count(3) };
 	bool light = ev_have_item(18);
-	// music that should play and can't: said on the play page, not only on the debug page
-	const char* sound = audio_problem();
+	// what the player should fix, said on the play page, not only on the debug page: game data from
+	// an older packer, a weapon's motions that can't be read, music that should play and can't
+	const char* sound = s_problem[0] ? s_problem : nodata_pack_problem("sdmc:/3ds/sh23ds");
+	if (!sound)
+		sound = combat_problem();
+	if (!sound)
+		sound = audio_problem();
 	if (!sound && !bgm_ready())
 		sound = "Music missing: sound/bgm.bin";
 	if (strcmp(sound ? sound : "", s_sound)) {
@@ -1505,7 +1516,12 @@ void touchui_seen_set(u8 seen)
 	s_dirty = true;
 }
 
-void touchui_action_attacks(bool on)
+void touchui_problem(const char* text)
+{
+	snprintf(s_problem, sizeof s_problem, "%s", text ? text : "");
+}
+
+void touchui_action_attacks(int on)
 {
 	if (on != s_act_attack) {
 		s_act_attack = on;

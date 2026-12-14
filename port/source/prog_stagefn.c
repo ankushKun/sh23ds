@@ -13,6 +13,7 @@
 #include "collide.h"
 #include "stagemdl.h"
 #include "sfx.h"
+#include "room.h"
 #include <math.h>
 
 static int s_room = -1, s_room_stage = -1;
@@ -20,6 +21,7 @@ static int s_room = -1, s_room_stage = -1;
 // ---------------------------------------------------------------- stage 34, the labyrinth's first part
 
 static float s_lift_gate = 450.0f, s_lift_gv, s_lift_t, s_lift_y, s_lift_step, s_lift_accel_end;
+static float s_lift_arr_t, s_lift_open, s_lift_ov;   // 0x1d8621c, 0x1d86210, 0x1d86214
 
 static int ring_outer(void) { return p_flag(317) | p_flag(318) << 1; }   // EvProgControlCube's rings
 static int ring_inner(void) { return p_flag(319) | p_flag(320) << 1; }
@@ -28,7 +30,7 @@ static int ring_inner(void) { return p_flag(319) | p_flag(320) << 1; }
 // the outer and about y by the inner ring, 0x522 about y by both) and works out which of its two
 // doors are open (table 0x8d41a4: 325 the south one, 326 the north one, as EvProgControlCube does);
 // the lift room (0x78) starts its timers again, or shows the lift at the bottom once it has gone down
-// (flag 605); the room behind the bars (0x89) has Maria there once she is found alive (327, until
+// (flag 653, gate open); the room behind the bars (0x89) has Maria there once she is found alive (327, until
 // 368; flag 328; the PC places character 0x106, which the port does not draw).
 static void labyrinth_room(int room)
 {
@@ -43,9 +45,11 @@ static void labyrinth_room(int room)
 	} else if (room == 0x78) {
 		s_lift_gv = s_lift_step = s_lift_accel_end = s_lift_t = 0.0f;
 		if (p_flag(314)) {
-			p_set(605);                 // FLAGW_576 |= 0x2000
+			p_set(653);                 // 0x1f7d630 |= 0x2000
 			s_lift_y = -45600.0f;
 			s_lift_gate = 450.0f;
+			s_lift_open = 450.0f;       // 0x1d86210: the gate stands open, its 2 s wait over
+			s_lift_arr_t = 2.0f;        // 0x1d8621c
 		} else {
 			s_lift_y = 0.0f;
 		}
@@ -77,6 +81,7 @@ static void cube_room_collision(void)
 // Run once when a stage loads (the map marks one stage leaves for another, flags the stage expects).
 static void stage_init(int stage)
 {
+	room_clear_offsets();                // the lift's maps load in place again (0x47d7a0)
 	switch (stage) {
 	case 5:                              // 0x59e190: map marks carried over from town west
 		if (p_flag(1534)) p_set(1497);
@@ -294,8 +299,9 @@ static void well_wall_tick(int room)
 // 45600 units, speeding up by 6 units a frame each second to 500 a second plus a random 0..300
 // (600 at full speed) and slowing the same way near the bottom; at the bottom flag 314 opens the
 // way out and the save point, and with the prison map the labyrinth map's flag 29 is set too. The
-// PC moves the room's models; the port keeps the timing and the flags.
-static float s_lift_arr_t, s_lift_open, s_lift_ov, s_fan;   // 0x1d8621c, 0x1d86210, 0x1d86214
+// PC moves the room's maps (0x582f30 through 0x47d710: ps67..ps69, the prison room above, the shaft
+// and the labyrinth room below, by the ride's y), and so does the port (room_set_offset).
+static float s_fan;
 static void lift_tick(float dt)
 {
 	if (p_flag(314)) {
@@ -448,6 +454,18 @@ static void end_stairs_tick(const float* me, float dt)
 		s_fall_t[0] = s_fall_t[1] = s_fall_y[0] = s_fall_y[1] = 0.0f;
 }
 
+// A scene's frame. The PC's per-frame stage function runs whatever plays; several only switch map
+// parts by scene number then (stage 45's 0x575f30 shows part 0x37, the bed and the room around it,
+// while scene 0x56 plays). The port's scene branch used to skip all of it, so those parts stayed
+// hidden. The walls, sounds and room code wait for play, as before.
+void prog_stagefn_scene_tick(int stage, float dt)
+{
+	float pos[3], yaw;
+	p_player(pos, &yaw);
+	if (dt > 0.0f)
+		stageparts_tick(stage, bgm_room_id(ev_glb_crd(), pos[0], pos[2]), dt);
+}
+
 void prog_stagefn_tick(int stage, float dt)
 {
 	float pos[3], yaw;
@@ -482,6 +500,10 @@ void prog_stagefn_tick(int stage, float dt)
 				stagewalls_add(0x8d3938);
 			}
 			lift_tick(dt);
+			// 0x582f30: the maps around the cage go up past it as it rides down (0x47d710), at the
+			// bottom (flag 314) and on entering (0x582bd0) they stay at -45600
+			for (u32 id = 0xb0043; id <= 0xb0045; id++)
+				room_set_offset(id, 0.0f, s_lift_y, 0.0f);
 			// 0x5831aa: the lift's two gate leaves (model 0x530, bones 0 and 1) apart by the opening
 			// (450 open; the PC also shakes them while it rides, which the port leaves out)
 			float g = !p_flag(312) ? 450.0f : !p_flag(314) ? s_lift_gate : s_lift_open;

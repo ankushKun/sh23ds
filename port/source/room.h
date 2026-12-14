@@ -116,3 +116,10 @@ typedef struct {
 void room_parts_add(RoomPartList* l, int glb, int id, int bit);
 // 0x4a2ad0: apply the list to the resident maps (and to maps that load later in the same glb).
 void room_parts_apply(const RoomPartList* l, int glb);
+
+// A loaded map moved as a whole (0x47d710 writes the translation of the loaded map's matrix, 0x47d7a0
+// puts it back): only the labyrinth lift does it, moving ps67..ps69 (0xb0043..0xb0045) up past the
+// cage as it rides down (prog_stagefn.c). room_offset gives NULL for a map that stays where it is.
+void room_set_offset(u32 map_id, float x, float y, float z);
+const float* room_offset(u32 map_id);
+void room_clear_offsets(void);

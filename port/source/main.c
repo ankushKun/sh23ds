@@ -152,6 +152,7 @@ static Camera s_cam;
 
 static void env_room_changed(void);   // lighting section below
 static bool james_can_see(void);       // lighting section below
+static bool lit_at(const float pos[3]); // lighting section below
 
 // Events: pending door warp (applied at the darkest point of the fade) and message pages
 static bool s_keep_player;       // load_current keeps James where a warp put him
@@ -666,7 +667,17 @@ static void load_current(void)
 	}
 	if (pre)
 		stream_release(pre);
+	if (!s_loaded && pre) {
+		// the read-ahead copy failed: once more straight from the card
+		gpu_sync();
+		s_loaded = room_load(&s_cur, PACK_DIR, s_areas[s_area], s_rooms[s_room], err, sizeof err);
+	}
 	perf_part("ld_room", t0);
+	// a room that won't load left the last room's fog with nothing drawn, said only on the debug page
+	// (GitHub #38: Heaven's Night on an Old 3DS): the play page says it too, and perf.txt logs it
+	touchui_problem(s_loaded ? NULL : err);
+	if (!s_loaded)
+		perf_event(s_rooms[s_room], "room load failed: %s", err);
 	if (s_loaded) {
 		snprintf(s_status, sizeof s_status, "%s/%s", s_areas[s_area], s_rooms[s_room]);
 		camera_reset();
@@ -1026,6 +1037,8 @@ static void inventory_use(int item, int mark0, int mark1)
 			show_message(ev_item_message(17));
 	} else if (item >= 1 && item <= 3) {
 		heal_item(item);
+	} else if (combat_held() && combat_equip_item(item)) {
+		sfx_play(SFX_MENU_OK, 1.0f, 0.0f);     // in a hold, at once (the event check waits for play)
 	} else {
 		s_use_item = item;
 	}
@@ -1364,7 +1377,7 @@ static void events_update(u32 down)
 {
 	if (s_warp_pending || s_autotest)
 		return;
-	EvPlayer p = { s_px, s_py, s_pz, s_yaw, (down & KEY_A) != 0, s_use_item, james_can_see(), chrlight_lit, james_clear_to };
+	EvPlayer p = { s_px, s_py, s_pz, s_yaw, (down & KEY_A) != 0, s_use_item, james_can_see(), lit_at, james_clear_to };
 	EvAction a;
 	int used = s_use_item;
 	s_use_item = 0;
@@ -1709,8 +1722,12 @@ static float bright_scale(void)
 static RoomEnv s_env;
 
 // The room is lit, or the flashlight is on (events with the "needs light" bit want this).
-// The flashlight shines once James has it (item 18, the PC's gFlashLightAcquired) and it is switched on.
-static bool flash_lit(void) { return s_flash_on && ev_have_item(18); }
+// The flashlight shines once James has it (item 18, the PC's gFlashLightAcquired 0x40000), it is
+// switched on, and nothing has taken its light (0x48c840): flag 272, the battery EvProgGetSpiralKey
+// (0x586210) runs down until the dry cell goes in, and flag 625, the hotel's videotape. The port used
+// to leave the beam on through both, so players never learned the battery was dead, and every later
+// dark room said it was too dark to read the map.
+static bool flash_lit(void) { return s_flash_on && ev_have_item(18) && !ev_flag(272) && !ev_flag(625); }
 static bool s_flash_james;            // this frame: James' own flashlight lights the room
 
 // A room record's own spot (its byte +8, spotLNum, 0: on), which the PC draws in place of James'
@@ -1729,6 +1746,9 @@ static bool room_spot(float pos[3], float dir[3])
 	return true;
 }
 static bool james_can_see(void) { return !s_env.dark || flash_lit(); }
+// 0x507e00: whether a model is lit by a room light (chrlight_lit), and every model is once the hotel's
+// videotape has played (flag 625) or in map 0xb00bd
+static bool lit_at(const float pos[3]) { return ev_flag(625) || s_env.map_id == 0xb00bd || chrlight_lit(pos); }
 static RoomEnvConst s_envc;
 static bool s_env_dirty = true;      // fog and flashlight LUTs need rebuilding
 static float s_flash_level = 1.0f;   // 0x8a2ba8: feeds c19 / c21; only dark rooms change it
@@ -2189,9 +2209,13 @@ static u32 move_keys(u32 held, u32 down, const circlePosition* cp)
 	if (s_opt.walk_run == 2) {
 		held ^= KEY_B;
 	} else if (s_opt.walk_run == 1 && (cp->dx || cp->dy)) {
-		// Analog: a tilt past 110 of 127 runs
+		// Analog: a tilt past 110 of 127 runs. 3DS-only: once running, James walks again only below
+		// 95. The Circle Pad's reading wanders a few units at a steady tilt, and at the edge each flip
+		// restarted move.c's crossfade, so he ran at full speed in a walk-like pose (GitHub #29)
+		static bool running;
 		float m = hypotf(cp->dx, cp->dy) / 156.0f * 127.0f;
-		held = m > 110.0f ? held | KEY_B : held & ~KEY_B;
+		running = m > 110.0f || (running && m > 95.0f);
+		held = running ? held | KEY_B : held & ~KEY_B;
 	}
 	return held;
 }
@@ -2444,7 +2468,10 @@ static void player_update(const circlePosition* cp, u32 held, float dt)
 		float bx = cp->dx / 156.0f, by = cp->dy / 156.0f, pos[3] = { s_px, s_py, s_pz };
 		BoatInput bi = { fabsf(bx) < 0.12f ? 0.0f : bx, fabsf(by) < 0.12f ? 0.0f : by, false, false, false, false,
 		                 (held & KEY_B) != 0 };
-		boat_update(&bi, s_have_col ? &s_col : NULL, dt, pos, &s_yaw, s_vel, &s_turn_speed);
+		// always the collision set, empty or not: cd04 by the hotel pier and cd11 have no .cld, and
+		// col_push still walks the stage's added walls (stage 38's lake edge, 0x53fe40), which the PC
+		// applies whatever the room
+		boat_update(&bi, &s_col, dt, pos, &s_yaw, s_vel, &s_turn_speed);
 		s_px = pos[0], s_py = pos[1], s_pz = pos[2];
 		// the lake's tiles do not touch, so no neighbour streams in: twice a second the room within
 		// 3000 of the boat that is nearer than the one loaded becomes the room (the hotel pier's
@@ -3056,15 +3083,21 @@ static void frustum_set(const C3D_Mtx* clip, float far)
 	}
 }
 
+// The map being drawn moved as a whole (room_offset: the labyrinth lift), for box_test, and the view
+// it is drawn with (draw_room_group sets view x its translation).
+static float s_box_off[3];
+static C3D_Mtx s_room_mv;
+
 // 0: the box cannot show; 1: it may; 2: it lies wholly inside, and so does all it holds.
 static int box_test(const RoomBox* b)
 {
 	if (b->e[0] < 0.0f)
 		return 1;                  // no vertices to bound (not expected): drawn as before
 	int inside = 2;
+	float cx = b->c[0] + s_box_off[0], cy = b->c[1] + s_box_off[1], cz = b->c[2] + s_box_off[2];
 	for (int k = 0; k < 5; k++) {
 		const float* p = s_frustum[k];
-		float d = p[0] * b->c[0] + p[1] * b->c[1] + p[2] * b->c[2] + p[3];
+		float d = p[0] * cx + p[1] * cy + p[2] * cz + p[3];
 		float r = fabsf(p[0]) * b->e[0] + fabsf(p[1]) * b->e[1] + fabsf(p[2]) * b->e[2];
 		if (d + r < 0.0f)
 			return 0;
@@ -3091,6 +3124,14 @@ static void chunks_visible(const RoomBatch* b, u8* vis)
 static u32 draw_room_group(const Room* r, int group)
 {
 	u32 calls = 0;
+	// a map the stage code moved (0x47d710): drawn with view x its translation, culled where it is
+	const float* off = room_offset(r->map_id);
+	if (off) {
+		C3D_Mtx mv = s_room_mv;
+		Mtx_Translate(&mv, off[0], off[1], off[2], true);
+		C3D_FVUnifMtx4x4(GPU_VERTEX_SHADER, s_uModelView, &mv);
+		memcpy(s_box_off, off, sizeof s_box_off);
+	}
 	C3D_BufInfo* bi = C3D_GetBufInfo();
 	BufInfo_Init(bi);
 	BufInfo_Add(bi, r->vertices, ROOM_VERTEX_SIZE, 4, 0x3210);
@@ -3172,6 +3213,10 @@ static u32 draw_room_group(const Room* r, int group)
 				c++;
 		}
 	}
+	if (off) {
+		C3D_FVUnifMtx4x4(GPU_VERTEX_SHADER, s_uModelView, &s_room_mv);
+		memset(s_box_off, 0, sizeof s_box_off);
+	}
 	return calls;
 }
 
@@ -3180,9 +3225,14 @@ static u32 draw_room_group(const Room* r, int group)
 static bool room_visible(const Room* r, const C3D_Mtx* clip)
 {
 	int out[5] = { 0 };
+	static const float zero[3];
+	const float* off = room_offset(r->map_id);
+	if (!off)
+		off = zero;
 	for (int c = 0; c < 8; c++) {
-		C3D_FVec p = FVec4_New(c & 1 ? r->bbox_max[0] : r->bbox_min[0], c & 2 ? r->bbox_max[1] : r->bbox_min[1],
-		                       c & 4 ? r->bbox_max[2] : r->bbox_min[2], 1.0f);
+		C3D_FVec p = FVec4_New((c & 1 ? r->bbox_max[0] : r->bbox_min[0]) + off[0],
+		                       (c & 2 ? r->bbox_max[1] : r->bbox_min[1]) + off[1],
+		                       (c & 4 ? r->bbox_max[2] : r->bbox_min[2]) + off[2], 1.0f);
 		C3D_FVec q = Mtx_MultiplyFVec4(clip, p);
 		out[0] += q.x < -q.w, out[1] += q.x > q.w;
 		out[2] += q.y < -q.w, out[3] += q.y > q.w;
@@ -3265,6 +3315,7 @@ static u32 draw_room_decals(const C3D_Mtx* proj, const C3D_Mtx* mv)
 	lighting_frame(mv, s_cam.mode == CAM_PLAYER);
 	C3D_FVUnifMtx4x4(GPU_VERTEX_SHADER, s_uProjection, proj);
 	C3D_FVUnifMtx4x4(GPU_VERTEX_SHADER, s_uModelView, mv);
+	s_room_mv = *mv;
 	u32 calls = draw_room_pass(GROUP_DECAL);
 	C3D_LightEnvBind(NULL);
 	return calls;
@@ -3513,12 +3564,19 @@ static bool s_memo_dirty;
 
 static bool screens_open(void) { return map_is_open() || s_memo_open; }
 
-// The PC's map key (0x48ef03): in a dark room the map needs the flashlight (item 18, switched on,
-// not taken away by flags 272 / 625), except in room 0xaa.
+// The PC's map key (EventMain 0x48ecb0, at 0x48ef03): the map opens in a lit room (0x47b1f0), with
+// the flashlight working (0x48c840, flash_lit), in Born From a Wish (gChapterID 1), when James is lit
+// (0x507e00, lit_at: a room light on him, or flag 625 / map 0xb00bd) and in room 0xaa.
+static bool map_readable(void)
+{
+	const float me[3] = { s_px, s_py, s_pz };
+	return !s_env.dark || flash_lit() || prog_chapter() == 1 || lit_at(me) ||
+	       bgm_room_id(ev_glb_crd(), s_px, s_pz) == 0xaa;
+}
+
 static void open_map(void)
 {
-	bool light = s_flash_on && ev_have_item(18) && !ev_flag(272) && !ev_flag(625);
-	if (s_env.dark && !light && bgm_room_id(ev_glb_crd(), s_px, s_pz) != 0xaa) {
+	if (!map_readable()) {
 		show_message(ev_system_message(2));        // "It's too dark to read the map."
 		return;
 	}
@@ -3660,8 +3718,7 @@ static bool screens_update(u32 down, u32 held, const circlePosition* cp, float d
 {
 	prog_overlay_memo(s_memo_open && s_memo_view != 0 ? s_memo_cur : -1);   // 0x49a210 (prog_overlay.c)
 	touchui_map(map_is_open());      // the map screen's buttons on the touch screen
-	touchui_map_readable(!s_env.dark || (s_flash_on && ev_have_item(18) && !ev_flag(272) && !ev_flag(625)) ||
-	                     bgm_room_id(ev_glb_crd(), s_px, s_pz) == 0xaa);   // as open_map
+	touchui_map_readable(map_readable());   // as open_map
 	if (!screens_open()) {
 		bool free = !prog_running() && !s_inv_open && !s_msg_page && !s_save_prompt && !s_warp_pending;
 		if (free && ((down & KEY_TOUCH) || (s_gdown & GK_MAP)))
@@ -4153,10 +4210,11 @@ static void new_game(void)
 	enemy_killed_reset();
 	touchui_seen_set(TOUI_SEEN_SAVED);     // the play page starts with the map alone
 	prog_new_game(s_riddle, s_action);     // FlagInit: difficulty flags, puzzle answers
-	// ItemInit (0x49e980, run after FlagInit): James starts with the photo of Mary (item 20, its bit
-	// set directly) and her letter (ItemGet(0x15)); ItemGet's case 0x14 / 0x15 counts neither.
+	// ItemInit (0x49e980, called next to FlagInit by 0x401fc0): Mary's photo (20, gFlashLightAcquired
+	// 0x100000) and her letter (ItemGet 0x15), the flashlight switch on (the radio's part is radio.c's)
 	ev_give_item(20, 1);
 	ev_give_item(21, 1);
+	s_flash_on = true;
 	memset(&s_warp, 0, sizeof s_warp);
 	s_warp.kind = EV_WARP;
 	s_warp.stage = 2;
@@ -5454,6 +5512,7 @@ static u32 draw_top(const PictureTarget* t, const C3D_Mtx* proj, const C3D_Mtx* 
 		lighting_frame(mv, s_cam.mode == CAM_PLAYER);
 		C3D_FVUnifMtx4x4(GPU_VERTEX_SHADER, s_uProjection, proj);
 		C3D_FVUnifMtx4x4(GPU_VERTEX_SHADER, s_uModelView, mv);
+		s_room_mv = *mv;
 		Mtx_Multiply(&s_clip_mtx, proj, mv);
 		frustum_set(&s_clip_mtx, s_clip_far);
 		if (!stereo_eye())
@@ -5971,6 +6030,10 @@ int main(void)
 		    !(bgm_room_id(ev_glb_crd(), s_px, s_pz) == 0xa2 && ev_have_item(0x17))) {
 			s_flash_on = !s_flash_on;
 			sfx_play(s_flash_on ? SFX_LIGHT_ON : SFX_LIGHT_OFF, 0.8f, 0.0f);
+			// switched on with no light to give (0x48c840 false): EventMain's step 0xb shows system
+			// message 15 (0x48c950), "nothing happens"; the switch stays on as the PC's does
+			if (s_flash_on && !flash_lit())
+				show_message(ev_system_message(15));
 		}
 		if (!viewer && (down & KEY_SELECT) && touchui_select()) {     // SELECT twice: the debug page
 			s_debug_hud = !s_debug_hud;
@@ -5996,6 +6059,7 @@ int main(void)
 			inventory_update(down);          // the item screen's own keys; Y or B closes it
 		} else if (s_cam.mode == CAM_PLAYER && demo_active()) {
 			enemy_event_tick(dt);
+			prog_stage_scene_tick(ev_stage(), dt);   // the scenes' map parts (stageparts.c)
 			if (demo_update(down, dt))
 				demo_finish();
 		} else if (s_cam.mode == CAM_PLAYER && screens_update(down, held, &cp, dt)) {
@@ -6069,7 +6133,7 @@ int main(void)
 						// ahead, unless the press meets an event (EventCheckLookLine 0x48e520)
 						bool ahead = false;
 						if ((gdown & KEY_A) && enemy_difficulty() < 2) {
-							EvPlayer ep = { s_px, s_py, s_pz, s_yaw, true, 0, james_can_see(), chrlight_lit };
+							EvPlayer ep = { s_px, s_py, s_pz, s_yaw, true, 0, james_can_see(), lit_at };
 							ahead = ev_look_line(&ep) >= 0;
 						}
 						if (combat_auto_ready(&body, free_held, gdown, ahead))
@@ -6082,7 +6146,8 @@ int main(void)
 					// the play page's Action hint: Attack while the weapon is up (Action attacks only
 					// then, as on the PC), else Check
 					CombatLegs al;
-					touchui_action_attacks(combat_legs(&al) && al.aim);
+					bool aim = combat_legs(&al) && al.aim, stomp = combat_stomp_in_reach();
+					touchui_action_attacks(stomp ? (aim ? 3 : 2) : aim ? 1 : 0);
 					// the legs go on under the weapon as far as it lets them (combat_legs)
 					CombatLegs lg;
 					if (!busy || combat_legs(&lg))

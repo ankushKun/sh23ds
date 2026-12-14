@@ -574,6 +574,17 @@ PC frame for most) drains him meanwhile. The port takes the PC frame as 1/30 s f
 the Abstract Daddy {0.5, 0.5, 1.0, 2.0}; the others reuse the latter (their column of the 5 x 5
 table was not read).
 
+James' busy state (0x542e00, `combat_james_busy`): while his damage motion plays (0x1fbad18) or for
+2 s after it ends into standing (0x1fbacdc, set by 0x547bf0 and 0x54e0f0 when the previous status was
+JMS_ST_U_DAMAGE, counted down by 0x556490), no enemy starts an attack or a grab. The common sight
+check 0x4a9aa0 gives no attack result then (`sight_check`: the Lying Figure, Mannequin and nurse), and
+0x4a5fc0 gates Pyramid Head (0x4beeb0), the Abstract Daddy (0x4b56d0), Mary (0x4b4300), the Flesh
+Lips (0x4b84e0), the other Pyramid Head and the Mannequin's strike on waking (0x4c0eb0). A hold
+starts only from a blow that started the damage motion (0x5350d0 sets 0x533d00), and an enemy hit
+while holding him lets go without making him flinch again. Before this the port had none of it, so
+nurses, Mandarins and Pyramid Head struck again at once and the Flesh Lips took James again as he came
+out of a hold (players' reports on 0.3.0).
+
 ### Scripted spawns
 
 `SCRIPTS` in enemy.c lists the enemies the stage programs create after their demos, with the flag
@@ -679,8 +690,9 @@ lying Mary (status 13) needs one more hit, which heals James and raises flag 508
 
 en_arm (EnLOCAL 10): control 0x4ad0e0, automatic 0x4acff0, init 0x4ac770. EnARMAnime 0x892870.
 It hangs under the floor and crawls on its arms (about 590 units a step), strikes within 1000
-(attacks 0x46 / 0x47: kind 3, ap 10, reach 450 from the hand) and rests three seconds after a run of
-strikes. Health {300, 800, 1200, 2500} with the usual spread. The PC lets it strike only when both
+(attacks 0x46 / 0x47: kind 3, ap 10, reach 450 from the hand) and rests three seconds (180 ticks,
+0x4acc00) when it changes its mind, after five strikes in a row, and after a strike that connected
+(its +0x10 bit 4, armed by 0x4a5fe0 and cleared by 0x4a6000 on contact). Health {300, 800, 1200, 2500} with the usual spread. The PC lets it strike only when both
 hands and the point ahead are over a grate (floor material 9 or 0xb, 0x4a72c0); the port's collision
 files carry no floor materials yet, so it keeps within 2500 of its spawn point instead.
 

@@ -224,6 +224,8 @@ void prog_stage_tick(int stage, float dt)
 
 static int s_cheat_ending;     // the Cheats tab's ending (prog_cheat_ending), 0 none
 
+void prog_stage_scene_tick(int stage, float dt) { prog_stagefn_scene_tick(stage, dt); }
+
 void prog_debug_line(const char* line)
 {
 	int a, b, c, d;

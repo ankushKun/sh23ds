@@ -129,7 +129,8 @@ static unsigned frame_no;
 #define MAX_EVENTS 128
 static struct { unsigned a, b; uint32_t buttons; int tx, ty; bool touch, analog, cstick; float ax, ay; } events[MAX_EVENTS];
 static int nevents;
-static struct { unsigned frame; char path[1024]; } shots[64];
+#define MAX_SHOTS 512             // enough for a short video (a frame every 2 for 17 s)
+static struct { unsigned frame; char path[1024]; } shots[MAX_SHOTS];
 static int nshots;
 
 static void set_opt(const char *key, const char *def, const char *values)
@@ -400,7 +401,7 @@ int main(int argc, char **argv)
 	unsigned frames = 600;
 	for (int i = 3; i < argc; i++) {
 		if (!strcmp(argv[i], "--frames") && i + 1 < argc) frames = atoi(argv[++i]);
-		else if (!strcmp(argv[i], "--shot") && i + 1 < argc && nshots < 64) {
+		else if (!strcmp(argv[i], "--shot") && i + 1 < argc && nshots < MAX_SHOTS) {
 			char *c = strchr(argv[++i], ':');
 			if (!c) continue;
 			shots[nshots].frame = atoi(argv[i]);

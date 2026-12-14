@@ -76,7 +76,11 @@ The helpers in `prog.c` are the PC's `event_sub.c` functions:
 the employee elevator (0x57a4a0, flags 400 and 401) and the trunk's drums (EvStageInit 0x57a340),
 and in `prog_stagefn.c` the well wall (stage 30), the labyrinth lift (34), the corridor before the
 last door (44), Maria in the day room (20) and the small room functions of stages 16, 35 and 56
-(see TESTING.md, "Playthrough suite").
+(see TESTING.md, "Playthrough suite"). The lift moves the maps around its cage (ps67..ps69) as it
+rides, as 0x582f30 does through 0x47d710 (`room_set_offset`; main.c draws a moved map with the view
+times its translation and culls it where it is drawn). During a scene only the map part switches run
+(`prog_stage_scene_tick`): several stages show parts by scene number, such as the bed of the hotel's
+tape scene (stage 45, 0x575f30).
 
 ## Pictures
 

@@ -9,7 +9,8 @@ screen. Which layout is used follows the console unless the
 player picks one (`profile.c`, `controls_layout()`). Every action can be rebound on the Buttons
 page of the Options' Controls tab (`controls.c`, drawn in the Options screen's menu slot through
 `controls_menu_slot(TOUI_OPTIONS)`), separately for each layout; the bindings are kept in
-`controls.txt` next to `options.txt`.
+`controls.txt` next to `options.txt` (read line by line: until 2026-12 the loader stopped at the file's
+own `#` header line, so no binding survived a restart).
 
 ## Default layouts
 

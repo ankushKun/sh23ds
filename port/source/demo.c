@@ -1539,6 +1539,10 @@ void demo_draw(const C3D_Mtx* view, int uModelView, int uBones)
 		int kind = dc->rec->kind;
 		if (kind >= 0x100 && kind <= 0x103)
 			chr_set_parts(dc->model, kind <= 0x101 ? 14 : 0, kind == 0x103 ? 0 : 3, ev_have_item(18) ? 21 : 0);
+		// Pyramid Head's Great Knife (part 3) by 0x53d3d0: EvProgFirstMeetTrihead (0x5991f0, the
+		// closet scene) shows him without it, EvProgApartBoss (0x596220) with it
+		if (kind == 0x208)
+			chr_set_parts(dc->model, 0, 0, strcmp(S.key, "sankaku") ? 3 : 0);
 		chr_draw(dc->model, uBones);
 		if (!own && s_light_hook && k != 1.0f)
 			s_light_hook(1.0f);

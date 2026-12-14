@@ -58,7 +58,11 @@ void touchui_movie(bool on);                 // a movie plays: "skip" only
 void touchui_movie_text(const char* text);    // a movie's subtitle on this screen (NULL / "": none)
 void touchui_map(bool open);                 // the map screen is up (map.c): its buttons
 void touchui_map_readable(bool yes);         // the small map shows (false: too dark, as the map key)
-void touchui_action_attacks(bool on);        // the play page's Action hint reads Attack, not Check
+// the play page's Action hint: 0 Check, 1 Attack, 2 Stomp shown on the Aim key (a downed enemy in
+// reach, the weapon down), 3 Stomp on the Action key (the weapon up)
+void touchui_action_attacks(int mode);
+// a problem the player should see on the play page before any other (a room that won't load), NULL clears it
+void touchui_problem(const char* text);
 
 // The play page's quick slots: TQ_HEAL with the healing item (1 drink, 2 first aid kit,
 // 3 ampoule) that was tapped, once; main.c uses it as the item screen's Use would. TQ_WEAPON: the

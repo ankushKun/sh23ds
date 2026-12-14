@@ -153,8 +153,10 @@ void stageparts_tick(int stage, int room, float dt)
 		if (room == 0x24 && scene())
 			s_knife_floor = false;
 		if (room == 0x22) {
-			// EE MapMeshToggle replaces this room's list (the PC's 0x4e switch) with part 0x5c,
-			// variant 1 once James has met Eddie (flag 0x55)
+			// the coin puzzle's desk: part 0x4e, variant 1 while flag 142 is clear, 0 after
+			by(0x4e, f(142), 0, 1);
+			// EE MapMeshToggle adds its own list after the PC's (its jump replaces the epilogue at
+			// 0x598843, past the PC's submit): part 0x5c, variant 1 once James has met Eddie (0x55)
 			on(0x5c, f(0x55) ? 1 : 0);
 		} else if (room == 0x24) {
 			on(0x57, -1);

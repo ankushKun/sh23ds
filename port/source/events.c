@@ -109,8 +109,11 @@ static int old_cond_type(int flag)
 // EventItemConditionCheck (0x48cb20): whether a pickup is there. The room loader (0x490080) asks it
 // for the pickup's model (pickup false), EventCheckLookLine (0x48e520) for the pickup itself. The
 // action level leaves out classes 2, 3 and 6 on easy, 1, 3 and 5 on normal and 1, 2 and 4 on hard;
-// condition type 1 needs flag 251 (the town at night), type 2's pickup flag 108 clear, and type 3
-// flag 232 clear for its model and 240 for its pickup.
+// condition type 1 needs flag 251 (the town at night); type 2's pickup needs flag 108 SET (the Blue
+// Creek safe opened, stage 11 ap64), its model always lies; type 3 needs flag 232 set for its model
+// (the elevator ride with Maria) and 240 for its pickup (the hospital box's quiz answered, hp210).
+// 0x48cb20 returns 1 when the flag bit is set; the port had these the wrong way round, so the safe's
+// and the quiz box's contents could be taken shut.
 static bool item_there(const ItemRec* it, bool pickup)
 {
 	int cls = it->cond & 0x8000 ? it->cond & 7 : 0;
@@ -122,8 +125,8 @@ static bool item_there(const ItemRec* it, bool pickup)
 	}
 	switch (type) {
 	case 1: return ev_flag(251);
-	case 2: return !pickup || !ev_flag(108);
-	case 3: return !ev_flag(pickup ? 240 : 232);
+	case 2: return !pickup || ev_flag(108);
+	case 3: return ev_flag(pickup ? 240 : 232);
 	default: return true;
 	}
 }

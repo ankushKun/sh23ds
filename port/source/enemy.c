@@ -700,6 +700,8 @@ static int sight_check(Enemy* e, const EnPlayer* p, float dt)
 		e->alert += dt;
 		if (e->alert > 3.0f) e->alert = 3.0f;
 	}
+	if (p->busy)
+		return res;                     // 0x4a9aa0: no attack while James is busy (0x542e00)
 	if (nse) {
 		if (los && d < 1500.0f && ang < 0.0872665f) return 3;
 		if (los && d < 900.0f && ang < 0.5235988f) return 4;
@@ -1838,7 +1840,7 @@ static int mkn_wake(const Enemy* e, const EnPlayer* p)
 	}
 	if (!near)
 		return d < 900.0f ? 1 : 0;
-	return d < 1000.0f ? 2 : 1;
+	return d < 1000.0f && !p->busy ? 2 : 1;   // 0x4c0eb0: no strike while James is busy (0x4a5fc0)
 }
 
 // attacks 44 (anime 3, arm swing) / 45 (anime 4, kick): kind 2, ap 18, sp 10, reach 400, frames 19..22
@@ -2953,7 +2955,7 @@ static int red_sense(Enemy* e, const EnPlayer* p)
 		return 0;
 	if (e->anim == 1 && e->frame - RED_ANIM[1].start < 20.0f)
 		return 1;                       // not in the first steps of a walk
-	if (!p->maria && combat_held())
+	if (p->busy)
 		return 1;                       // 0x4a5fc0: James is busy
 	float a = wrap(dir_to(e->x, e->z, p->x, p->z) - e->yaw), d = e->p_dist;
 	if (e->type == 2 && d < 500.0f && fabsf(a) < 0.5235988f) return 5;
@@ -3412,7 +3414,7 @@ static int pap_sense(Enemy* e, const EnPlayer* p)
 	if (!p->alive || e->p_dist > 2500.0f || !line_of_sight(e, p))
 		return 0;
 	float a = fabsf(wrap(dir_to(e->x, e->z, p->x, p->z) - e->yaw));
-	bool busy = !p->maria && combat_held();
+	bool busy = p->busy;            // 0x4a5fc0
 	if (!busy && a < 0.174533f && e->p_dist < 130.0f + 405.0f - (e->mlv == PAP_RUSH ? 100.0f : 0.0f))
 		return 2;
 	return a <= 0.174533f ? 1 : 0;
@@ -3816,7 +3818,7 @@ static int oni_sense(const Enemy* e, const EnPlayer* p)
 	if (!p->alive) return 0;
 	if (!line_of_sight(e, p)) return p->light ? 1 : 0;
 	if (e->p_dist > feel[s_diff] * (light_index(p) == 3 ? 0.75f : 1.0f)) return 0;
-	if (!p->maria && combat_held()) return 1;
+	if (p->busy) return 1;              // 0x4a5fc0: James is busy
 	if (e->type == 2) {
 		const Enemy* o = oni_partner(e);
 		if (o && (o->mlv == ONI_THRUST || o->mlv == ONI_SWINGS)) return 1;
@@ -4322,7 +4324,7 @@ static float bos_speed(void)                                   // 0x4b4590
 // 0x4b4300: 2 grab (400..700 away, 5 degrees, James' back half turned), 1 swipe (within 600).
 static int bos_can_attack(const Enemy* e, const EnPlayer* p)
 {
-	if (p->maria || combat_held() || !p->alive) return 0;
+	if (p->maria || p->busy || !p->alive) return 0;   // 0x4a5fc0
 	float fa = fabsf(wrap(dir_to(e->x, e->z, p->x, p->z) - e->yaw));
 	float fb = fabsf(wrap(p->yaw - e->yaw));
 	if (e->p_dist > 400.0f && e->p_dist < 700.0f && fa < 0.0873f && fb > 1.396f) return 2;
@@ -4387,6 +4389,11 @@ static void moths_load(void)
 	char dir[96], err[96];
 	snprintf(dir, sizeof dir, "%s/chr/moth", s_pack);
 	s_moth_ok = chr_load(&s_moth_chr, dir, "moth", err, sizeof err) && s_moth_chr.n_bones == 4;
+	// The PC draws the moth through the sprite queue (0x4a46f0 to 0x5af850), blended by fly1's alpha
+	// as the acid puff (0x4a3d00). moths.py writes it as an opaque S3C part, which chr_draw draws with
+	// no alpha test, so its alpha-0 black showed as a square: send it through the transparent pass.
+	for (u32 i = 0; s_moth_ok && i < s_moth_chr.n_draws; i++)
+		s_moth_chr.draws[i].flags |= 2;
 }
 
 static void moths_update(float dt)
@@ -4565,7 +4572,9 @@ static void bos_update(Enemy* e, const EnPlayer* p, float dt)
 		}
 		if (c == 1 || (c == 2 && bos_special_spot(e))) go_raw(e, BOS_SWIPE);
 		else if (c == 2) go_raw(e, BOS_GRAB);
-		else if (e->p_dist >= 1500.0f && rnd() < 0.005f) go_raw(e, BOS_MOTHS);
+		// the moths: 0.005 a PC call (0x4b4300), 30 calls a second (it was rolled every port frame,
+		// twice as often at 60 fps)
+		else if (e->p_dist >= 1500.0f && chance(0.005f, dt)) go_raw(e, BOS_MOTHS);
 		// out of ammunition (0x4b42b0): after 30 s (300 on hard) the fight ends all the same
 		if (!combat_has_ammo()) {
 			e->clock -= dt;
@@ -4741,8 +4750,12 @@ static void arm_update(Enemy* e, const EnPlayer* p, float dt)
 		if (e->anim_end) {
 			int d = arm_decide(e, p);
 			int s = d == 0 ? 1 : d == 1 ? (e->timer == 0 ? 2 : 1) : 3;
-			if (s == 3) e->amb_n++;
-			if ((e->slv > 1 && s != e->slv && s < 3) || e->amb_n > 4) {
+			e->amb_n = s == 3 ? e->amb_n + 1 : 0;   // +0xd1: strikes in a row, cleared otherwise
+			// 0x4acc00 rests 180 ticks when it changes its mind, after five strikes, and whenever its
+			// +0x10 bit 4 is clear: the strike 0x4a5fe0 arms, which 0x4a6000 clears once it connects
+			// (attack_hit here), so a strike that lands is followed by the rest
+			bool armed = e->attacking && !e->attack_hit;
+			if ((e->slv > 1 && ((s != e->slv && s < 3) || !armed)) || e->amb_n > 4) {
 				set_timer(e, 180);
 				e->amb_n = 0;
 				if (s == 3) s = 1;
@@ -5441,7 +5454,7 @@ static void ike_update(Enemy* e, const EnPlayer* p, float dt)
 		// 0x4b84e0: touching James grabs, a clear line within 1000 and 10 degrees kicks (normal
 		// and up), beyond 2500 it loses him
 		float gap = e->p_dist - 130.0f - e->size * 0.8f;
-		bool busy = p->maria || combat_held() || !p->alive;
+		bool busy = p->maria || p->busy || !p->alive;   // 0x4a5fc0 (0x4b84e0)
 		if (gap < 50.0f && !busy && !ike_other_grabbing(e)) { go_raw(e, IKE_GRAB); break; }
 		float a = fabsf(wrap(dir_to(e->x, e->z, p->x, p->z) - e->yaw));
 		if (e->timer > 0) e->timer = e->timer > ticks ? e->timer - ticks : 0;
@@ -6365,6 +6378,8 @@ void enemy_draw(const C3D_Mtx* view, int uModelView, int uBones, float dt)
 		if (e->kind == EN_KIND_RED && e->ctrl == 4 && e->type == 0)
 			red_bars_glow(e, view);     // port only: behind the bars
 		shadow_cast(c, at, e->yaw);     // its flashlight shadow, if it has a .kg1 (shadow.c)
+		if (e->kind == EN_KIND_RED)     // the Great Knife (part 3): enREDInitData (0x4bf2d0) hides it
+			chr_set_parts(c, 0, 0, e->status == 0xc ? 0 : 3);   // behind the bars (status 0xc)
 		chr_draw(c, uBones);
 	}
 	moths_draw(view, uModelView, uBones);

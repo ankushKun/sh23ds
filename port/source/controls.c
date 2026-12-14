@@ -105,9 +105,13 @@ void controls_init(const char* dir)
 	FILE* f = fopen(C.path, "r");
 	if (!f)
 		return;
-	char lay[8], act[24];
+	// line by line: a field-by-field fscanf stopped at the "#" header save() writes ("ac" of "action"
+	// read as hex, then "(libctru" failed), so no binding survived a restart
+	char line[96], lay[8], act[24];
 	unsigned keys;
-	while (fscanf(f, "%7s %23s %x", lay, act, &keys) == 3) {
+	while (fgets(line, sizeof line, f)) {
+		if (line[0] == '#' || sscanf(line, "%7s %23s %x", lay, act, &keys) != 3)
+			continue;
 		int l = !strcmp(lay, "new") ? 1 : !strcmp(lay, "old") ? 0 : -1;
 		for (int a = 0; l >= 0 && a < ACT_COUNT; a++) {
 			char name[24];

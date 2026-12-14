@@ -906,3 +906,27 @@ bool nodata_check(const char* pack_dir)
 	screen_free(&top), screen_free(&bottom), free(s_fog), free(s_missing), free(s_list), free(s_rows);
 	return false;
 }
+
+#define PACK_FORMAT_NEEDED 2     // 2: the first stamped pack (item icons and menu models); raise it with the converters
+
+const char* nodata_pack_problem(const char* pack_dir)
+{
+	static bool checked;
+	static const char* problem;
+	if (checked)
+		return problem;
+	checked = true;
+	char path[160];
+	int format = 0;
+	snprintf(path, sizeof path, "%s/pack.txt", pack_dir);
+	FILE* f = fopen(path, "r");
+	if (f) {
+		if (fscanf(f, "format %d", &format) != 1)
+			format = 0;
+		fclose(f);
+	}
+	// no pack.txt: a packer from before the stamp (0.3.0 and older), without the item icons
+	if (format < PACK_FORMAT_NEEDED)
+		problem = "Old game data: pack it again";
+	return problem;
+}

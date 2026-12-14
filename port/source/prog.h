@@ -229,6 +229,9 @@ const char* prog_debug_status(void);
 // every frame. The hotel 2F weight check (flag 400, while no program runs) and the labyrinth lift
 // (stage 34, flags 313 / 314).
 void prog_stage_tick(int stage, float dt);
+// The same during a scripted scene: only the map part switches, which the PC's per-frame stage
+// functions keep setting while a scene plays (the bed for the hotel's tape scene, 0x575f30).
+void prog_stage_scene_tick(int stage, float dt);
 
 // The ending score (counters the PC keeps for 0x576660, the hotel's ending decision). Call
 // prog_score_frame every game frame: hp is James' health as a part of his maximum, maria_dist the

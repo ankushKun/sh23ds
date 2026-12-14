@@ -109,6 +109,12 @@ void combat_damage_james(int attack_id, float ap, float from_x, float from_z);
 // ENEMIES.md); the hold attack drains `ap` per PC frame (1/30 s) meanwhile.
 void combat_grab_james(float meter);
 bool combat_held(void);
+// A weapon's motion set that could not be read (the touch screen shows it), or NULL
+const char* combat_problem(void);
+// a downed enemy in reach of a stomp (the play page's hint)
+bool combat_stomp_in_reach(void);
+// James' damage motion or the 2 s after it (0x542e00): enemies start no attack or grab meanwhile
+bool combat_james_busy(void);
 bool combat_has_ammo(void);              // any owned gun with rounds in it or spare (0x4a6340)
 void combat_hold_damage(float ap, float dt);
 // A Flesh Lip lifting James' body (its hold killed him): he hangs at (x, y, z) and the game over

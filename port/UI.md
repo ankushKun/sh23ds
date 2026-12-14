@@ -66,9 +66,15 @@ The PC's own front end, as on the website: no boxes.
 - Right column: Condition (the heartbeat and its word), the weapon in hand with its rounds (tap:
   next weapon), then the three healing items with their counts (tap: use one, as the item screen's
   Use does; dim when there are none).
-- Footer: Items, Light (dim without the flashlight), Pause, each with its bound button. The map has
-  no prompt: tapping the map is the way to it. The zoom ring is drawn with the map's pictures so the
-  map never covers it. The map's red marks are cut to its box, as its picture is.
+- Footer: Check (Attack while the weapon is up; Stomp with a downed enemy in reach, on the Aim button
+  until Aim is held, then on Action), Items, Light (dim without the flashlight), Pause, each with its
+  bound button. The map has no prompt: tapping the map is the way to it. The zoom ring is drawn with
+  the map's pictures so the map never covers it. The map's red marks are cut to its box, as its
+  picture is.
+- One red line over the map says what the player should fix, the most pressing first: a room that
+  won't load, game data from an older packer ("Old game data: pack it again", from the pack's
+  `pack.txt` format, `nodata_pack_problem`), a weapon's motions that can't be read, then music that
+  can't play.
 - A new game starts with the map alone (3DS-only, for a first, blind play-through). Each part shows
   the first time James needs it and stays from then on, whatever he has later (`TOUI_SEEN_*` in
   `touchui.h`, kept in the save file):

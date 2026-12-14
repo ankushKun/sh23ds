@@ -325,6 +325,13 @@ static const AttackInfo* s_stomp_atk;   // ATK_KICK or ATK_STOMP while M_STOMP
 static float s_hold;                    // grab meter (DAT_01fbacd4): frame times of struggling left
 static int s_stick_dir;                 // last circle pad direction (0 centre, 1..4), for flicks
 static float s_invuln, s_dead_t, s_flash;
+// 0x1fbacdc: 2 s set when James' damage motion ends into standing (0x547bf0 and 0x54e0f0, with the
+// previous status JMS_ST_U_DAMAGE 0x19), counted down by the frame time (0x556490). While it runs,
+// or the damage motion plays (0x1fbad18), 0x542e00 says James is busy and no enemy starts an attack
+// or a grab (0x4a9aa0, 0x4a5fc0). The port had no such state, so blows and grabs came back to back.
+static float s_grace;
+// this blow started the damage motion (0x5350d0): only such a blow may turn into a hold (0x533d00)
+static bool s_blow_hurt;
 static float s_die_t;                    // since the killing blow (combat_dying_time)
 static float s_hit_t = 99.0f;            // since the last blow that hurt (combat_hit_time)
 static float s_tip[3], s_root[3];       // melee weapon's grip and far end in James' bind space
@@ -556,17 +563,28 @@ static void die_range(const Anim* a)
 	J_DIE.start = (u16)s, J_DIE.end = (u16)hi;
 }
 
+static char s_wproblem[96];          // the weapon set that could not be read (combat_problem)
+
 static bool load_weapon(int w)
 {
-	s_target = NULL;                 // 0x534610 with every change of weapon
-	s_attack_seq = false;
-	unload_weapon();
 	const WeaponDef* d = &WEAPONS[w];
 	char path[128], dir[96], err[128];
 	snprintf(path, sizeof path, "%s/chr/%s/%s.s3a", s_pack, pdef()->dir, d->anm);
-	s_anim_ok = anim_load(&s_anim, path) && s_anim.bones == s_james->n_bones;
-	if (!s_anim_ok)
+	// The new set is read before the old one goes: one that can't be read (missing, cut short, other
+	// bones) used to leave James with the old weapon's number and no model or animation, so the plank
+	// went invisible and still swung, and the handgun never came up (GitHub #23). Now he keeps what he
+	// held and the touch screen names the file.
+	Anim a;
+	if (!anim_load(&a, path) || a.bones != s_james->n_bones) {
+		anim_free(&a);
+		snprintf(s_wproblem, sizeof s_wproblem, "Can't read %s.s3a: pack again", d->anm);
 		return false;
+	}
+	s_target = NULL;                 // 0x534610 with every change of weapon
+	s_attack_seq = false;
+	unload_weapon();
+	s_anim = a;
+	s_anim_ok = true;
 	die_range(&s_anim);
 	if (d->mdl) {
 		snprintf(dir, sizeof dir, "%s/chr/%s", s_pack, pdef()->wdir);
@@ -633,7 +651,7 @@ void combat_reset(void)
 	s_hp_recover = 0.0f;
 	s_mode = M_FREE;
 	s_side = 0;
-	s_invuln = s_dead_t = s_flash = 0.0f;
+	s_invuln = s_dead_t = s_flash = s_grace = 0.0f;
 	s_target = NULL;
 	s_ncand = 0;
 	s_vis = s_stompable = s_stomp_e = NULL;
@@ -733,11 +751,21 @@ void combat_set_equipped(bool on)
 // Inventory "use" of a weapon item: equip it (using the equipped one again puts it away).
 bool combat_equip_item(int item)
 {
-	if (!s_ok || s_mode != M_FREE)
+	// The item screen equips whatever James is doing: 0x471590 cases 3 and 4 only write the weapon
+	// (0x1f7d409), with no test of his state, so a held or hurt James changes weapons too and stays
+	// held (the hold, its meter and the hurt clip are kept across the change).
+	if (!s_ok || (s_mode != M_FREE && s_mode != M_HELD && s_mode != M_HURT))
 		return false;
 	for (int w = bare() + 1; w <= pdef()->last; w++)
 		if (WEAPONS[w].item == item && owns(w)) {
-			load_weapon(w == s_weapon ? bare() : w);
+			int mode = s_mode;
+			const JAnim* cur = s_cur;
+			float frame = s_frame;
+			if (load_weapon(w == s_weapon ? bare() : w) && mode != M_FREE) {
+				s_mode = mode;
+				s_cur = cur;
+				s_frame = frame;
+			}
 			return true;
 		}
 	return false;
@@ -763,7 +791,7 @@ bool combat_dead(void) { return (s_mode == M_DEAD && s_dead_t > 1.5f && !s_carri
 EnPlayer combat_enplayer(const CombatBody* b, bool light)
 {
 	EnPlayer p = { *b->x, *b->y, *b->z, *b->yaw, light, s_mode < M_DYING,
-	               (s_mode == M_SWING && s_atk_heavy) || s_mode == M_STOMP };
+	               (s_mode == M_SWING && s_atk_heavy) || s_mode == M_STOMP, false, combat_james_busy() };
 	return p;
 }
 
@@ -800,6 +828,20 @@ void combat_grab_james(float meter)
 		return;
 	if (s_mode >= M_DYING)
 		return;
+	// a meter of 0 is the enemies' "let go" (hit while holding him): it ends a hold and nothing else;
+	// it used to hold a free James for a frame and make him flinch
+	if (meter <= 0.0f) {
+		if (s_mode == M_HELD)
+			s_hold = 0.0f;
+		return;
+	}
+	// 0x5350d0 sets the hold only for the blow that starts the damage motion: none from a blow taken
+	// during the damage motion or its invulnerable second, which let a Flesh Lip take James again as
+	// he came out of a hold (the "swimming" loop)
+	bool ok = s_blow_hurt && s_mode == M_HURT;
+	s_blow_hurt = false;
+	if (!ok)
+		return;
 	s_mode = M_HELD;
 	s_hold = meter;
 	s_stick_dir = 0;
@@ -808,6 +850,15 @@ void combat_grab_james(float meter)
 }
 
 bool combat_held(void) { return s_mode == M_HELD; }
+
+const char* combat_problem(void) { return s_wproblem[0] ? s_wproblem : NULL; }
+
+// 0x542a10's pick: a downed enemy ahead within 600 that Action would stomp or kick (not with the knife)
+bool combat_stomp_in_reach(void) { return s_ok && s_stompable && s_weapon != W_KNIFE; }
+
+// 0x542e00: the damage motion plays (0x1fbad18: the port's M_HURT, and the hold it may start) or
+// its 2 s after it run (s_grace)
+bool combat_james_busy(void) { return s_mode == M_HURT || s_mode == M_HELD || s_grace > 0.0f; }
 
 // en_ike state 8 (0x4b7ff0): the game is over only when the lift has ended (DAT_01fbad17 = 2,
 // 0x4a63b0).
@@ -920,6 +971,7 @@ void combat_damage_james(int attack_id, float ap, float from_x, float from_z)
 	(void)from_x, (void)from_z;
 	if (s_god)
 		return;
+	s_blow_hurt = false;
 	if (s_mode >= M_DYING || s_mode == M_HELD || s_invuln > 0.0f)
 		return;
 	s_hp -= s_test_god ? 0.0f : ap;
@@ -948,6 +1000,7 @@ void combat_damage_james(int attack_id, float ap, float from_x, float from_z)
 	if (s_mode == M_HURT)
 		return;
 	s_mode = M_HURT;
+	s_blow_hurt = true;
 	s_invuln = 1.0f;     // a port stand-in: no such timer found in 0x5350d0 (STATUS section 3)
 	sfx_play(pdef()->snd_hurt + (int)(s_hp) % pdef()->n_hurt, 1.0f, 0.0f);   // injured (four or five takes)
 	play(&J_HURT);
@@ -1808,8 +1861,13 @@ bool combat_update(CombatBody* b, const circlePosition* cp, u32 down, u32 held, 
 	s_had_plank = plank;
 	if (s_invuln > 0.0f)
 		s_invuln -= dt;
+	if (s_grace > 0.0f)
+		s_grace -= dt;
 	if (s_flash > 0.0f)
 		s_flash -= dt;
+	// up here, not after the switch: M_FREE returns early, and a blow that left James free (the end of
+	// M_HURT, acid while aiming) froze the hit flash's clock with the red veil up
+	s_hit_t += dt;
 	step(dt);
 	s_body_pos[0] = *b->x, s_body_pos[1] = *b->y, s_body_pos[2] = *b->z;
 	s_run_held = (held & KEY_B) != 0;
@@ -2155,7 +2213,7 @@ bool combat_update(CombatBody* b, const circlePosition* cp, u32 down, u32 held, 
 		if (s_end) { s_mode = M_FREE; s_attack_seq = false; play(&J_STAND); return false; }
 		break;
 	case M_HURT:
-		if (s_end) { s_mode = M_FREE; play(&J_STAND); return false; }
+		if (s_end) { s_mode = M_FREE; s_grace = 2.0f; play(&J_STAND); return false; }
 		break;
 	case M_HELD: {
 		// hurt pose held in its middle while he struggles
@@ -2195,7 +2253,6 @@ bool combat_update(CombatBody* b, const circlePosition* cp, u32 down, u32 held, 
 	}
 	if (s_mode == M_DYING || s_mode == M_DEAD)
 		s_die_t += dt;
-	s_hit_t += dt;
 	if (s_mode == M_READY)
 		s_combo_req = false;
 	else

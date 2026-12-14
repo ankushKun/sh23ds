@@ -18,6 +18,7 @@ typedef struct {
 	bool alive;
 	bool stomping;           // a downward weapon swing is under way (enemies stay down for it)
 	bool maria;              // this is Maria (an enemy's target when she is closer than James)
+	bool busy;               // 0x542e00 (combat_james_busy): no attack or grab may start on him
 } EnPlayer;
 
 typedef enum {

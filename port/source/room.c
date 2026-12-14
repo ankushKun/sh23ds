@@ -123,6 +123,36 @@ static void tex_halve(C3D_Tex* t)
 static bool s_map_mips;
 void room_set_map_mipmaps(bool on) { s_map_mips = on; }
 
+static struct { u32 map_id; float d[3]; } s_offsets[4];
+
+void room_set_offset(u32 map_id, float x, float y, float z)
+{
+	int free_k = -1;
+	for (int k = 0; k < 4; k++) {
+		if (s_offsets[k].map_id == map_id) {
+			free_k = k;
+			break;
+		}
+		if (free_k < 0 && !s_offsets[k].map_id)
+			free_k = k;
+	}
+	if (free_k < 0)
+		return;
+	bool zero = x == 0.0f && y == 0.0f && z == 0.0f;
+	s_offsets[free_k].map_id = zero ? 0 : map_id;
+	s_offsets[free_k].d[0] = x, s_offsets[free_k].d[1] = y, s_offsets[free_k].d[2] = z;
+}
+
+const float* room_offset(u32 map_id)
+{
+	for (int k = 0; k < 4 && map_id; k++)
+		if (s_offsets[k].map_id == map_id)
+			return s_offsets[k].d;
+	return NULL;
+}
+
+void room_clear_offsets(void) { memset(s_offsets, 0, sizeof s_offsets); }
+
 // Sampling for a map texture just made (texcache_get, room_tex_refine)
 static void tex_setup(TexEntry* e)
 {

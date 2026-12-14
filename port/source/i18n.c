@@ -253,6 +253,7 @@ static const Entry TABLE[] = {
 	{ "Start", { "D\351marrer", "Start", "Inizia", "Empezar" } },
 	{ "Start from a point in the story, with what James has there.", { "Reprendre \340 un point de l'histoire, avec ce que James y poss\350de.", "An einem Punkt der Geschichte beginnen, mit dem, was James dort hat.", "Riparti da un punto della storia, con ci\362 che James ha l\354.", "Empieza en un punto de la historia, con lo que James tiene all\355." } },
 	{ "Starts there in place of the game now.", { "Commence l\340, \340 la place de la partie en cours.", "Beginnt dort, statt des laufenden Spiels.", "Riparte da l\354 al posto della partita in corso.", "Empieza all\355 en lugar de la partida actual." } },
+	{ "Stomp", { "Pi\351tiner", "Zertreten", "Calpesta", "Pisotear" } },
 	{ "Story Point", { "Point de l'histoire", "Punkt der Geschichte", "Punto della storia", "Punto de la historia" } },
 	{ "Strafe left", { "Pas \340 gauche", "Seitschritt links", "Passo a sinistra", "Paso a la izquierda" } },
 	{ "Strafe right", { "Pas \340 droite", "Seitschritt rechts", "Passo a destra", "Paso a la derecha" } },
