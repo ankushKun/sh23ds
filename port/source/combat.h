@@ -133,9 +133,11 @@ void combat_set_equipped(bool on);
 // even when empty (their count is the rounds loaded).
 bool combat_equip_item(int item);
 bool combat_owns_item(int item);
+bool combat_has_weapon(void);            // the player owns any weapon (no side effects, unlike owns())
 const char* combat_weapon_line(void);   // weapon and rounds, for the help screen
 int combat_weapon_item(void);            // the item of the weapon in hand, 0 for bare hands
 void combat_set_infinite_ammo(bool on);  // Cheats: firing takes no rounds
+void combat_set_never_die(bool on);      // Cheats: health stops at 1, no game over
 bool combat_weapon_rounds(int* in_gun, int* spare_rounds);   // false for a weapon without rounds
 // A loaded save's weapon in hand (its item, 0 for bare hands), once its items are back.
 void combat_restore_weapon(int item);

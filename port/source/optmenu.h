@@ -54,18 +54,31 @@ typedef struct {
 	u8 framerate;        // Advanced Options "Frame Rate"
 	u8 ctrllayout;       // Control Options "Layout"
 	u8 camera;           // Control Options "Camera": 0 the PC's, 1 the port's behind camera (tpcam.c)
-	// Cheats (the port's): Infinite Stamina on by default, the rest off
+	// Cheats (the port's): Infinite Stamina on by default (on the Game tab), the rest off and on the
+	// Cheats tab, which shows once the code is entered at the title (main.c konami_filter)
 	u8 inf_stamina;      // James runs without tiring
 	u8 inf_ammo;         // firing takes no rounds
+	u8 never_die;        // health stops at 1, no game over
+	u8 cheats;           // the Cheats tab is unlocked
 	u8 setup;            // the first run's choices were made (setup.c)
 	u8 ctl_seen;         // the first run's Controls page was shown (setup.c; once more for players
 	                     // from before the 2026-10-31 layout)
 } Options;
 
+// The Cheats tab's actions (OptHost.cheat): every weapon, a story point to start from (arg: its
+// cheatsaves.h index; the screen closes and main.c loads it), the ending to aim for (arg: CHEAT_END_*).
+enum { CHEAT_WEAPONS, CHEAT_LOAD, CHEAT_ENDING };
+enum { CHEAT_END_NONE, CHEAT_END_LEAVE, CHEAT_END_MARIA, CHEAT_END_WATER, CHEAT_END_REBIRTH, CHEAT_END_DOG,
+       CHEAT_END_UFO, CHEAT_END_N };
+
 typedef struct {
 	void (*apply)(const Options* o);   // after every change (and after No puts the old ones back)
 	void (*save)(const Options* o);    // when the settings are kept
 	bool cleared;                      // a game has been cleared: Bullet Adjust shows (0x1dbeb85)
+	bool in_game;                      // opened from the pause menu: the cheats that need James work
+	bool wish;                         // Born From a Wish: no endings to aim for
+	int ending;                        // the ending aimed for now (CHEAT_END_*)
+	void (*cheat)(int what, int arg);
 } OptHost;
 
 void opt_defaults(Options* o);

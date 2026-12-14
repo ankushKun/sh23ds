@@ -3,6 +3,7 @@
 #include "bgm.h"
 #include "combat.h"
 #include "controls.h"
+#include "enemy.h"
 #include "events.h"
 #include "i18n.h"
 #include "font.h"
@@ -58,10 +59,16 @@ static bool s_box_on;
 static char s_panel[512];
 static bool s_debug, s_movie, s_dirty = true;
 static int s_cond = -1;              // 0 Fine, 1 Caution, 2 Danger (the help screen's thresholds)
+static float s_hp_frac = 1.0f;       // James' health over its most, for the heartbeat's pace (ekg)
+static bool s_ekg_drawn;             // the page drawn last shows the heartbeat: redraw it as it moves
+static int s_ekg_frame;
 static char s_weapon[40];
 static int s_heal[3];                // the healing items' counts (the quick slots)
 static char s_sound[64];             // a sound problem the player should know of (audio_problem)
 static bool s_have_light;
+static u8 s_seen;                    // TOUI_SEEN_*: the play page's parts shown so far
+#define SEEN_ENEMY_NEAR 4000.0f      // a living enemy this close (4 m) counts as met, seen or not
+static bool s_seen_legacy;           // a file from before s_seen: condition follows a weapon
 static bool s_act_attack;          // Action attacks now (touchui_action_attacks)
 static int s_quick, s_quick_item;    // a quick slot tapped, for touchui_quick
 typedef struct {                     // the first run's two choices (touchui_choices)
@@ -375,6 +382,16 @@ static void tri(float x0, float y0, float x1, float y1, float x2, float y2, u32 
 	s_nsolid += 3;
 }
 
+// A triangle with a colour at each corner.
+static void tri3(float x0, float y0, u32 c0, float x1, float y1, u32 c1, float x2, float y2, u32 c2)
+{
+	if (s_nsolid + 3 > SOLID_END)
+		return;
+	Vert* v = &s_verts[s_nsolid];
+	put(&v[0], x0, y0, c0), put(&v[1], x1, y1, c1), put(&v[2], x2, y2, c2);
+	s_nsolid += 3;
+}
+
 // A quad with a colour at each corner (top left, top right, bottom left, bottom right).
 static void quad4(float x0, float y0, float x1, float y1, u32 tl, u32 tr, u32 bl, u32 br)
 {
@@ -423,17 +440,6 @@ static void circle(float cx, float cy, float r, u32 c)
 		float a0 = i * 6.2831853f / n, a1 = (i + 1) * 6.2831853f / n;
 		tri(cx, cy, cx + cosf(a0) * r, cy + sinf(a0) * r, cx + cosf(a1) * r, cy + sinf(a1) * r, c);
 	}
-}
-
-// A line of thickness w between two points (the heart trace).
-static void line(float x0, float y0, float x1, float y1, float w, u32 c)
-{
-	float dx = x1 - x0, dy = y1 - y0, l = sqrtf(dx * dx + dy * dy);
-	if (l < 0.01f)
-		return;
-	float nx = -dy / l * w * 0.5f, ny = dx / l * w * 0.5f;
-	tri(x0 + nx, y0 + ny, x0 - nx, y0 - ny, x1 - nx, y1 - ny, c);
-	tri(x0 + nx, y0 + ny, x1 - nx, y1 - ny, x1 + nx, y1 + ny, c);
 }
 
 // A small arrow head pointing left, right, up or down (dx, dy), centred on (x, y).
@@ -964,6 +970,7 @@ static void draw_panel(void)
 		*--e = 0;                        // the blank lines the console kept above its keys
 	// the keys: "<keys>: <verb>" pairs two spaces apart
 	char a_verb[24] = "OK", pad_verb[96] = "";
+	bool pad_lr = false, pad_ud = false;    // the arrows the keys use: none for "A: next" alone
 	for (char* t = help; *t; ) {
 		while (*t == ' ')
 			t++;
@@ -975,6 +982,8 @@ static void draw_panel(void)
 		if (!strncmp(t, "A:", 2)) {
 			snprintf(a_verb, sizeof a_verb, "%.*s", vn, colon + 2);
 		} else if (strncmp(t, "B:", 2)) {           // D-pad, Left/Right, Up/Down
+			pad_lr |= strncmp(t, "Up/Down", 7) != 0;
+			pad_ud |= strncmp(t, "Left/Right", 10) != 0;
 			// the verbs are English (the programs write them so this can read the keys), shown translated
 			char one_verb[40];
 			snprintf(one_verb, sizeof one_verb, "%.*s", vn < 39 ? vn : 39, colon + 2);
@@ -1002,7 +1011,7 @@ static void draw_panel(void)
 			lead++;
 		if (lead[0] == '>' && lead[1] == ' ') {
 			*lead = ' ';
-			band(8, y - 2, help[0] ? 224 : 312, y + lh - 1);
+			band(8, y - 2, pad_lr || pad_ud ? 224 : 312, y + lh - 1);
 			text_lit(f, 16, y, ln, FONT_LEFT, s_white);
 		} else {
 			text(f, 16, y, ln, FONT_LEFT, s_grey_top, s_grey_bottom);
@@ -1010,15 +1019,19 @@ static void draw_panel(void)
 		y += lh;
 		p = e ? e + 1 : p + n;
 	}
-	// the D-pad, a cross of pads in the bottom right
-	if (help[0]) {
+	// the D-pad, a cross of pads in the bottom right, with only the arrows the keys use
+	if (pad_lr || pad_ud) {
 		float cx = 272, cy = 150, r = 15;
 		if (pad_verb[0])
 			label(cx, cy - 3 * r - 6, pad_verb, FONT_CENTER);
-		pad(cx - r, cy - 3 * r, cx + r, cy - r, "", KEY_DUP, 0, -1);
-		pad(cx - r, cy + r, cx + r, cy + 3 * r, "", KEY_DDOWN, 0, 1);
-		pad(cx - 3 * r, cy - r, cx - r, cy + r, "", KEY_DLEFT, -1, 0);
-		pad(cx + r, cy - r, cx + 3 * r, cy + r, "", KEY_DRIGHT, 1, 0);
+		if (pad_ud) {
+			pad(cx - r, cy - 3 * r, cx + r, cy - r, "", KEY_DUP, 0, -1);
+			pad(cx - r, cy + r, cx + r, cy + 3 * r, "", KEY_DDOWN, 0, 1);
+		}
+		if (pad_lr) {
+			pad(cx - 3 * r, cy - r, cx - r, cy + r, "", KEY_DLEFT, -1, 0);
+			pad(cx + r, cy - r, cx + 3 * r, cy + r, "", KEY_DRIGHT, 1, 0);
+		}
 	}
 	char labels[2][16];
 	snprintf(labels[0], 16, "%.15s", a_verb);
@@ -1045,13 +1058,228 @@ static u32 bound(ControlsAction act)
 	return k & -k;
 }
 
+// ---------------------------------------------------------------- the heartbeat
+
+// The condition's heartbeat as a monitor shows it (3DS-only, port/UI.md "The play page"; the PC's
+// item screen draws its line still). The beat's shape is drawn once per sweep: a bright point runs
+// left to right and the line shows behind it, fading as a phosphor trace does (an inverse mask
+// ramping in x), then a pause until the next sweep. Behind the line, faint scan lines that light up
+// with the same ramp; around it a glow, and a vignette on the box's inner edge, all in the
+// condition's colour. The box's brightness pulses with each beat. As health falls, the sweep runs
+// faster and the pause shortens, so the beat quickens.
+
+static const float BEAT[] = { 0, 0, 0.1f, -0.15f, 0.1f, 0, 0, 0.05f, -0.9f, 0.7f, -0.1f, 0, 0.12f, 0.18f, 0.08f, 0, 0 };
+#define BEAT_N ((int)(sizeof BEAT / sizeof *BEAT))
+#define BEAT_SPIKE 8                 // the tall stroke: the brightness pulse starts as the point passes it
+
+static u32 ekg_col(u32 c, float bright, float white, float a)   // c brightened, toward white, alpha a
+{
+	float ch[3] = { (float)(c >> 24), (float)(c >> 16 & 0xff), (float)(c >> 8 & 0xff) };
+	u32 out = 0;
+	for (int i = 0; i < 3; i++) {
+		float v = ch[i] * bright;
+		v += (255.0f - v) * white;
+		out = out << 8 | (u32)(v < 0 ? 0 : v > 255 ? 255 : v);
+	}
+	int ai = (int)(a * 255.0f + 0.5f);
+	return out << 8 | (u32)(ai < 0 ? 0 : ai > 255 ? 255 : ai);
+}
+
+typedef struct {
+	float left, width;               // the trace's x span
+	float sweep, cycle, decay;       // seconds: the point crossing, sweep plus pause, the trace's fade
+	float tc;                        // seconds into this cycle
+} EkgClock;
+
+// How lit the trace is at x: 1 where the point is, down to 0 over the decay; ahead of the point,
+// what is left of the last sweep.
+static float ekg_mask(const EkgClock* k, float x)
+{
+	float age = k->tc - k->sweep * (x - k->left) / k->width;
+	if (age < 0.0f)
+		age += k->cycle;
+	float m = 1.0f - age / k->decay;
+	return m < 0.0f ? 0.0f : m;
+}
+
+// A line through n points with a colour at each, joined with mitres so the see-through glow layers
+// don't double up where the strokes meet.
+static void ekg_strip(const float* px, const float* py, const u32* pc, int n, float w)
+{
+	float ox[64], oy[64];
+	for (int i = 0; i < n; i++) {
+		int a = i > 0 ? i - 1 : i, b = i + 1 < n ? i + 1 : i;
+		float nx = 0.0f, ny = 0.0f;
+		for (int s = 0; s < 2; s++) {
+			int p = s ? i : a, q = s ? b : i;
+			float dx = px[q] - px[p], dy = py[q] - py[p], l = sqrtf(dx * dx + dy * dy);
+			if (l > 0.001f)
+				nx += -dy / l, ny += dx / l;
+		}
+		float l = sqrtf(nx * nx + ny * ny);
+		if (l < 0.001f)
+			nx = 0.0f, ny = 1.0f, l = 1.0f;
+		nx /= l, ny /= l;
+		// the mitre's length over the stroke's half width: 1 / cos(half the turn), at most 2
+		float dx = px[b] - px[a], dy = py[b] - py[a], dl = sqrtf(dx * dx + dy * dy);
+		float c = dl > 0.001f ? fabsf(nx * -dy / dl + ny * dx / dl) : 1.0f;
+		float m = w * 0.5f / (c < 0.5f ? 0.5f : c);
+		ox[i] = nx * m, oy[i] = ny * m;
+	}
+	for (int i = 0; i + 1 < n; i++) {
+		tri3(px[i] + ox[i], py[i] + oy[i], pc[i], px[i] - ox[i], py[i] - oy[i], pc[i],
+		     px[i + 1] - ox[i + 1], py[i + 1] - oy[i + 1], pc[i + 1]);
+		tri3(px[i] + ox[i], py[i] + oy[i], pc[i], px[i + 1] - ox[i + 1], py[i + 1] - oy[i + 1], pc[i + 1],
+		     px[i + 1] + ox[i + 1], py[i + 1] + oy[i + 1], pc[i + 1]);
+	}
+}
+
+static void ekg_disc(float cx, float cy, float r, u32 in, u32 out)
+{
+	const int n = 14;
+	for (int i = 0; i < n; i++) {
+		float a0 = i * 6.2831853f / n, a1 = (i + 1) * 6.2831853f / n;
+		tri3(cx, cy, in, cx + cosf(a0) * r, cy + sinf(a0) * r, out, cx + cosf(a1) * r, cy + sinf(a1) * r, out);
+	}
+}
+
+// One stretch of the trace, x from x0 to x1 (all on one side of the point), in its three layers.
+static void ekg_trace(const EkgClock* k, float x0, float x1, float mid, float amp, u32 col, float bright)
+{
+	if (x1 - x0 < 0.05f)
+		return;
+	const float step = k->width / (BEAT_N - 1);
+	float px[64], py[64], m[64];
+	int n = 0;
+	for (int i = 0; i + 1 < BEAT_N && n < 60; i++) {
+		for (int s = 0; s < 3 && n < 60; s++) {        // each stroke in three, for the ramp
+			float x = k->left + (i + s / 3.0f) * step;
+			if (x <= x0 || x >= x1)
+				continue;
+			float f = s / 3.0f;
+			px[n] = x, py[n] = mid + (BEAT[i] + (BEAT[i + 1] - BEAT[i]) * f) * amp, n++;
+		}
+	}
+	// the ends, exactly at x0 and x1 (the point, the box's sides)
+	float ex[2] = { x0, x1 };
+	float ey[2];
+	for (int e = 0; e < 2; e++) {
+		float t = (ex[e] - k->left) / step;
+		int i = (int)t;
+		if (i > BEAT_N - 2)
+			i = BEAT_N - 2;
+		if (i < 0)
+			i = 0;
+		float f = t - i;
+		ey[e] = mid + (BEAT[i] + (BEAT[i + 1] - BEAT[i]) * f) * amp;
+	}
+	memmove(px + 1, px, n * sizeof *px), memmove(py + 1, py, n * sizeof *py);
+	px[0] = ex[0], py[0] = ey[0], n++;
+	px[n] = ex[1], py[n] = ey[1], n++;
+	for (int i = 0; i < n; i++) {
+		float x = px[i] < x0 + 0.02f ? x0 + 0.02f : px[i] > x1 - 0.02f ? x1 - 0.02f : px[i];
+		m[i] = ekg_mask(k, x);
+	}
+	static const float WIDTH[3] = { 7.0f, 3.6f, 1.5f }, ALPHA[3] = { 0.13f, 0.30f, 1.0f }, WHITE[3] = { 0.0f, 0.1f, 0.4f };
+	u32 pc[64];
+	for (int layer = 0; layer < 3; layer++) {
+		for (int i = 0; i < n; i++)
+			pc[i] = ekg_col(col, bright, WHITE[layer], ALPHA[layer] * m[i]);
+		ekg_strip(px, py, pc, n, WIDTH[layer]);
+	}
+}
+
+// Returns the box's brightness now, for the condition's word under it.
+static float ekg(float bx0, float by0, float bx1, float by1, int cond)
+{
+	static const u32 COL[3] = { 0x40d040ff, 0xe0c030ff, 0xe03020ff };
+	u32 col = COL[cond];
+	float danger = 1.0f - s_hp_frac;
+	danger = danger < 0.0f ? 0.0f : danger > 1.0f ? 1.0f : danger;
+	EkgClock k;
+	k.left = bx0 + 3.0f, k.width = (bx1 - bx0) - 6.0f;
+	k.sweep = 1.0f - 0.5f * danger;            // seconds for the point to cross: 1.0 well, 0.5 near death
+	k.cycle = k.sweep + 0.58f - 0.5f * danger;  // and the pause after it: 0.58 down to 0.08
+	k.decay = k.sweep * 1.1f;
+	double now = (double)svcGetSystemTick() / SYSCLOCK_ARM11;
+	k.tc = (float)fmod(now, (double)k.cycle);
+	float head = k.left + k.width * k.tc / k.sweep;        // past the right side during the pause
+	// the pulse: the box brightens as the point passes the beat's spike, then settles
+	float since = k.tc - k.sweep * BEAT_SPIKE / (BEAT_N - 1.0f);
+	if (since < 0.0f)
+		since += k.cycle;
+	float pulse = expf(-since * 7.0f);
+	float bright = 0.85f + 0.3f * pulse;
+	float mid = (by0 + by1) * 0.5f, amp = cond == 0 ? 15.0f : cond == 1 ? 11.0f : 7.0f;
+
+	rect(bx0, by0, bx1, by1, PANEL, PANEL);
+	// scan lines every other row, lit with the trace's ramp: each row in pieces split where the
+	// ramp turns (the point, where the fade ends), so the corners' colours carry it exactly
+	float cut[6] = { bx0 + 1.0f, bx1 - 1.0f };
+	int nc = 2;
+	float back = k.width * k.decay / k.sweep;  // how far behind the point the fade reaches
+	float cands[3] = { head, head - back, head + k.width * (k.cycle - k.decay) / k.sweep };
+	for (int i = 0; i < 3; i++)
+		if (cands[i] > cut[0] && cands[i] < cut[1])
+			cut[nc++] = cands[i];
+	for (int i = 1; i < nc; i++)                // sort
+		for (int j = i; j > 0 && cut[j] < cut[j - 1]; j--) {
+			float t = cut[j];
+			cut[j] = cut[j - 1], cut[j - 1] = t;
+		}
+	for (float y = by0 + 2.0f; y < by1 - 1.0f; y += 2.0f) {
+		for (int i = 0; i + 1 < nc; i++) {
+			float a = cut[i], b = cut[i + 1];
+			if (b - a < 0.05f)
+				continue;
+			u32 ca = ekg_col(col, bright, 0.0f, 0.07f + 0.16f * ekg_mask(&k, a + 0.02f));
+			u32 cb = ekg_col(col, bright, 0.0f, 0.07f + 0.16f * ekg_mask(&k, b - 0.02f));
+			quad4(a, y, b, y + 1.0f, ca, cb, ca, cb);
+		}
+	}
+	// the vignette: the box's edges lit in the colour, fading inwards
+	const float vw = 8.0f;
+	u32 ve = ekg_col(col, bright, 0.0f, 0.30f), vi = ekg_col(col, bright, 0.0f, 0.0f);
+	quad4(bx0, by0, bx1, by0 + vw, ve, ve, vi, vi);
+	quad4(bx0, by1 - vw, bx1, by1, vi, vi, ve, ve);
+	quad4(bx0, by0, bx0 + vw, by1, ve, vi, ve, vi);
+	quad4(bx1 - vw, by0, bx1, by1, vi, ve, vi, ve);
+	// the trace: this sweep behind the point, what is left of the last one ahead of it
+	float right = k.left + k.width;
+	float h = head < k.left ? k.left : head > right ? right : head;
+	ekg_trace(&k, k.left, h, mid, amp, col, bright);
+	ekg_trace(&k, h, right, mid, amp, col, bright);
+	// the point, while it crosses
+	if (head <= right) {
+		const float step = k.width / (BEAT_N - 1);
+		float t = (head - k.left) / step;
+		int i = (int)t;
+		if (i > BEAT_N - 2)
+			i = BEAT_N - 2;
+		float hy = mid + (BEAT[i] + (BEAT[i + 1] - BEAT[i]) * (t - i)) * amp;
+		ekg_disc(head, hy, 6.0f, ekg_col(col, bright, 0.2f, 0.45f), ekg_col(col, bright, 0.0f, 0.0f));
+		ekg_disc(head, hy, 1.8f, ekg_col(col, 1.0f, 0.75f, 1.0f), ekg_col(col, 1.0f, 0.5f, 0.6f));
+	}
+	outline(bx0, by0, bx1, by1, RULE);
+	s_ekg_drawn = true;
+	return bright;
+}
+
 // In play (port/UI.md, "The play page"): the map around James (a tap opens the map screen, the
 // ring in its corner zooms), his condition the way the PC's item screen shows it (a heartbeat
 // line in the condition's colour: Fine green, Caution yellow, Danger red, with its word), the
 // weapon and its rounds (a tap: the next weapon), the healing items (a tap uses one) and the
-// prompts. waiting: a message is up on the top screen, and the footer is its "Next".
+// prompts. waiting: a message is up on the top screen: the page stays blank but for its "Next"
+// (3DS-only, port/UI.md "The play page"), the whole screen being its A.
 static void draw_play(bool waiting)
 {
+	if (waiting) {
+		hit(0, 0, 320, 240, HIT_KEY, 0, 0, KEY_A);
+		static char next[1][16] = { "Next" };
+		static const u32 a[1] = { KEY_A };
+		footer(next, a, 1, 0);
+		return;
+	}
 	rect(6, 6, 214, 200, PANEL, PANEL);
 	outline(6, 6, 214, 200, RULE);
 	MapPlayer pl = player();
@@ -1082,76 +1310,73 @@ static void draw_play(bool waiting)
 		text(FONT_SMALL, 110, 8, line, FONT_CENTER, 0xe03020ff, 0xe03020ff);
 	}
 
-	// condition
-	static const char* const word[3] = { "Fine", "Caution", "Danger" };
-	static const u32 col[3] = { 0x40d040ff, 0xe0c030ff, 0xe03020ff };
-	int c = s_cond < 0 ? 0 : s_cond;
-	label(224, 6, "Condition", FONT_LEFT);
-	rect(222, 19, 314, 55, PANEL, PANEL);
-	outline(222, 19, 314, 55, RULE);
-	static const float beat[] = { 0, 0, 0.1f, -0.15f, 0.1f, 0, 0, 0.05f, -0.9f, 0.7f, -0.1f, 0, 0.12f, 0.18f, 0.08f, 0, 0 };
-	const int nb = (int)(sizeof beat / sizeof *beat);
-	float amp = c == 0 ? 15.0f : c == 1 ? 11.0f : 7.0f, step = 86.0f / (nb - 1);
-	for (int i = 0; i + 1 < nb; i++)
-		line(225 + i * step, 37 + beat[i] * amp, 225 + (i + 1) * step, 37 + beat[i + 1] * amp, 1.4f, col[c]);
-	text(FONT_BIG, 268, 58, word[c], FONT_CENTER, col[c], col[c]);
+	// condition (each part of the right column only once James has needed it: TOUI_SEEN_*)
+	if ((s_seen & TOUI_SEEN_COND) || prog_chapter() == 1) {     // Born From a Wish: always
+		static const char* const word[3] = { "Fine", "Caution", "Danger" };
+		static const u32 col[3] = { 0x40d040ff, 0xe0c030ff, 0xe03020ff };
+		int c = s_cond < 0 ? 0 : s_cond;
+		label(224, 6, "Condition", FONT_LEFT);
+		u32 w = ekg_col(col[c], ekg(222, 19, 314, 55, c), 0.0f, 1.0f);
+		text(FONT_BIG, 268, 58, word[c], FONT_CENTER, w, w);
+	}
 
 	// the weapon: "name  loaded / spare", the name, then the rounds below it
-	char name[40], rounds[24] = "";
-	snprintf(name, sizeof name, "%s", s_weapon);
-	char* gap = strstr(name, "  ");
-	if (gap) {
-		*gap = 0;
-		for (gap += 2; *gap == ' '; gap++)
-			;
-		snprintf(rounds, sizeof rounds, "%s", gap);
-	}
-	label(224, 80, "Weapon", FONT_LEFT);
-	if (name[0]) {
-		int f = font_width_px(FONT_BIG, name) > 80.0f ? FONT_SMALL : FONT_BIG;
-		text_lit(f, 224, 94 + (f == FONT_SMALL ? 2 : 0), name, FONT_LEFT, s_white);
-		if (rounds[0])
-			text(FONT_SMALL, 224, 110, rounds, FONT_LEFT, s_grey_top, s_grey_bottom);
-		arrow(309, 101, 1, 0, 3.5f, RING);
-		u32 k = bound(ACT_WEAPON_NEXT);
-		if (k)
-			hit(220, 76, 318, 124, HIT_KEY, 0, 0, k);
-		else
-			hit(220, 76, 318, 124, HIT_QUICK, 0, 0, 0);    // unbound: the tap is the next weapon itself
-	} else {
-		text(FONT_SMALL, 224, 96, "None", FONT_LEFT, DIM, DIM);
+	if (s_seen & TOUI_SEEN_WEAPON) {
+		char name[40], rounds[24] = "";
+		snprintf(name, sizeof name, "%s", s_weapon);
+		char* gap = strstr(name, "  ");
+		if (gap) {
+			*gap = 0;
+			for (gap += 2; *gap == ' '; gap++)
+				;
+			snprintf(rounds, sizeof rounds, "%s", gap);
+		}
+		label(224, 80, "Weapon", FONT_LEFT);
+		if (name[0]) {
+			int f = font_width_px(FONT_BIG, name) > 80.0f ? FONT_SMALL : FONT_BIG;
+			text_lit(f, 224, 94 + (f == FONT_SMALL ? 2 : 0), name, FONT_LEFT, s_white);
+			if (rounds[0])
+				text(FONT_SMALL, 224, 110, rounds, FONT_LEFT, s_grey_top, s_grey_bottom);
+			arrow(309, 101, 1, 0, 3.5f, RING);
+			u32 k = bound(ACT_WEAPON_NEXT);
+			if (k)
+				hit(220, 76, 318, 124, HIT_KEY, 0, 0, k);
+			else
+				hit(220, 76, 318, 124, HIT_QUICK, 0, 0, 0);    // unbound: the tap is the next weapon itself
+		} else {
+			text(FONT_SMALL, 224, 96, "None", FONT_LEFT, DIM, DIM);
+		}
 	}
 
 	// the quick slots: the three healing items
-	static const char* const heal[3] = { "Drink", "First Aid", "Ampoule" };
-	label(224, 132, "Healing", FONT_LEFT);
-	for (int i = 0; i < 3; i++) {
-		float y = 146 + 18 * i;
-		bool have = s_heal[i] > 0;
-		u32 t = have ? s_grey_top : DIM, b = have ? s_grey_bottom : DIM;
-		text(FONT_SMALL, 224, y + 3, heal[i], FONT_LEFT, t, b);
-		char n[8];
-		snprintf(n, sizeof n, "x%d", s_heal[i]);
-		text(FONT_SMALL, 312, y + 3, n, FONT_RIGHT, t, b);
-		if (have && !waiting)
-			hit(220, y, 318, y + 18, HIT_QUICK, 0, 0, (u32)(i + 1));
+	if (s_seen & TOUI_SEEN_HEAL) {
+		static const char* const heal[3] = { "Drink", "First Aid", "Ampoule" };
+		label(224, 132, "Healing", FONT_LEFT);
+		for (int i = 0; i < 3; i++) {
+			float y = 146 + 18 * i;
+			bool have = s_heal[i] > 0;
+			u32 t = have ? s_grey_top : DIM, b = have ? s_grey_bottom : DIM;
+			text(FONT_SMALL, 224, y + 3, heal[i], FONT_LEFT, t, b);
+			char n[8];
+			snprintf(n, sizeof n, "x%d", s_heal[i]);
+			text(FONT_SMALL, 312, y + 3, n, FONT_RIGHT, t, b);
+			if (have)
+				hit(220, y, 318, y + 18, HIT_QUICK, 0, 0, (u32)(i + 1));
+		}
 	}
 
-	if (waiting) {
-		// a message on the top screen: the whole page is its A
-		s_nhits = 0;
-		hit(0, 0, 320, 240, HIT_KEY, 0, 0, KEY_A);
-		static char next[1][16] = { "Next" };
-		static const u32 a[1] = { KEY_A };
-		footer(next, a, 1, 0);
-		return;
-	}
 	// the map is the map itself: a tap on it opens it, so it has no prompt. Action says what a
-	// press does now: attack (the weapon up) or check
+	// press does now: attack (the weapon up) or check. Light only once James has had the flashlight
 	char labels[4][16] = { "Check", "Items", "Light", "Pause" };
 	if (s_act_attack)
 		snprintf(labels[0], sizeof labels[0], "Attack");
 	u32 keys[4] = { bound(ACT_ACTION), bound(ACT_ITEMS), bound(ACT_FLASHLIGHT), KEY_START };
+	if (!(s_seen & TOUI_SEEN_LIGHT)) {
+		memcpy(labels[2], labels[3], sizeof labels[2]);
+		keys[2] = keys[3];
+		footer(labels, keys, 3, 0);
+		return;
+	}
 	footer(labels, keys, 4, s_have_light ? 0 : 4);
 }
 
@@ -1215,6 +1440,7 @@ static void status_check(void)
 {
 	float hp = combat_hp(), max = combat_hp_max();
 	int cond = hp > 0.7f * max ? 0 : hp > 0.35f * max ? 1 : 2;
+	s_hp_frac = max > 0.0f ? hp / max : 1.0f;
 	// "name  loaded / spare": the item's own name (combat's is a short one), then the rounds
 	int item = combat_weapon_item(), in_gun, spare;
 	const char* name = item ? ev_item_name(item) : NULL;
@@ -1238,6 +1464,29 @@ static void status_check(void)
 		snprintf(s_sound, sizeof s_sound, "%s", sound ? sound : "");
 		s_dirty = true;
 	}
+	// the parts of the page James has needed so far (touchui.h TOUI_SEEN_*): they never go again
+	u8 seen = s_seen;
+	bool armed = item != 0 || combat_has_weapon();
+	if (armed)
+		seen |= TOUI_SEEN_WEAPON;
+	if (heal[0] > 0 || heal[1] > 0 || heal[2] > 0)
+		seen |= TOUI_SEEN_HEAL;
+	if (light)
+		seen |= TOUI_SEEN_LIGHT;
+	// condition: the moment James first walks onto the town's streets (stage 5, Stg_town_east, after
+	// the forest path), before any enemy, so its heartbeat promises what is coming; elsewhere (Born
+	// From a Wish starts in stage 53) the first enemy close by or one James can lock on to, or a blow
+	// he never saw coming. An older file with a weapon has met the first Lying Figure, which brings
+	// the plank (EvProgFirstMonsterStart 0x59da20)
+	int stage = ev_stage();
+	Enemy* cand[1];
+	if ((stage >= 5 && stage < 53) || combat_candidates(cand, 1) > 0 || enemy_nearest(pl.x, pl.z) < SEEN_ENEMY_NEAR ||
+	    hp < max || (s_seen_legacy && armed))
+		seen |= TOUI_SEEN_COND;
+	if (seen != s_seen) {
+		s_seen = seen;
+		s_dirty = true;
+	}
 	if (cond != s_cond || strcmp(weapon, s_weapon) || memcmp(heal, s_heal, sizeof heal) || light != s_have_light) {
 		s_cond = cond;
 		memcpy(s_weapon, weapon, sizeof s_weapon);
@@ -1245,6 +1494,15 @@ static void status_check(void)
 		s_have_light = light;
 		s_dirty = true;
 	}
+}
+
+u8 touchui_seen(void) { return s_seen | TOUI_SEEN_SAVED; }
+
+void touchui_seen_set(u8 seen)
+{
+	s_seen_legacy = !(seen & TOUI_SEEN_SAVED);
+	s_seen = seen & (TOUI_SEEN_WEAPON | TOUI_SEEN_HEAL | TOUI_SEEN_LIGHT | TOUI_SEEN_COND);
+	s_dirty = true;
 }
 
 void touchui_action_attacks(bool on)
@@ -1304,6 +1562,13 @@ void touchui_frame(void)
 			s_dirty = true;
 		}
 	}
+	if (s_ekg_drawn) {                       // the heartbeat moves: 30 times a second, 15 on the original 3DS
+		int f = (int)(now / (SYSCLOCK_ARM11 / (profile_new() ? 30 : 15)));
+		if (f != s_ekg_frame) {
+			s_ekg_frame = f;
+			s_dirty = true;
+		}
+	}
 	static int s_lang_drawn;
 	if (s_lang_drawn != ev_language()) {      // Language changed in the options: every text is drawn again
 		s_lang_drawn = ev_language();
@@ -1312,6 +1577,7 @@ void touchui_frame(void)
 	if (!s_dirty || s_debug)
 		return;
 	s_dirty = false;
+	s_ekg_drawn = false;
 	s_nsolid = s_ntext = s_nhits = s_nimage = s_nimages = 0;
 	backdrop();
 	int m = top_menu();

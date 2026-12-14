@@ -2,7 +2,9 @@
 # Puts a build on a 3DS over Wi-Fi and gets its logs back (port/TESTING.md, "On a console").
 #
 #   tools/console/deploy.sh link             send port/sh23ds.3dsx to the Homebrew Launcher's
-#                                            netloader (press Y in the launcher first) and run it
+#                                            netloader (press Y in the launcher first) and run it:
+#                                            3dslink in the build image, or netload.py without
+#                                            Docker (when it isn't running, or N3DS_LINK=py)
 #   tools/console/deploy.sh put <file> [dir] upload a file over FTP (default dir /3ds/sh23ds)
 #   tools/console/deploy.sh pull [dir]       download perf.txt, ptlog.txt, options.txt and any
 #                                            frame_*.bmp from the pack folder into dir
@@ -20,7 +22,11 @@ PACK=/3ds/sh23ds
 
 case "$1" in
 link)
-	docker run --rm -v "$ROOT/port":/port "$IMAGE" /opt/devkitpro/tools/bin/3dslink -a "$IP" /port/sh23ds.3dsx
+	if [ "${N3DS_LINK:-}" != py ] && docker info >/dev/null 2>&1; then
+		docker run --rm -v "$ROOT/port":/port "$IMAGE" /opt/devkitpro/tools/bin/3dslink -a "$IP" /port/sh23ds.3dsx
+	else
+		python3 -I "$ROOT/tools/console/netload.py" "$IP" "$ROOT/port/sh23ds.3dsx"
+	fi
 	;;
 put)
 	[ -f "$2" ] || { echo "no such file: $2" >&2; exit 2; }
@@ -43,7 +49,7 @@ ls)
 	curl -sS --list-only "ftp://$IP:$PORT$PACK/"
 	;;
 *)
-	sed -n '2,13p' "$0"
+	sed -n '2,15p' "$0"
 	exit 2
 	;;
 esac

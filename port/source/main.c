@@ -41,6 +41,7 @@
 #include "lensflare.h"
 #include "water.h"
 #include "gameover.h"
+#include "cheatsaves.h"
 #include "itemview.h"
 #include "titlemenu.h"
 #include "pausemenu.h"
@@ -970,6 +971,9 @@ static int s_inv_sel;
 static int s_inv_mark[2];        // items marked with R to combine with the next one (0 = none)
 static bool s_inv_dirty;
 static int s_inv_examined;       // the item whose text shows on the top screen (X), 0 none
+static bool s_inv_pic;           // the examined item's picture is up (inv_picture)
+static bool host_picture(const char* name);
+static void inv_picture_close(void);
 static C3D_Tex* s_inv_tex;       // this frame's item model (itemview_render), NULL none
 static u64 s_inv_tick;           // when the chosen item came up: its model turns from there
 
@@ -1010,6 +1014,7 @@ static void heal_item(int item)
 // the items do not combine. Closes the list.
 static void inventory_use(int item, int mark0, int mark1)
 {
+	inv_picture_close();
 	s_inv_open = false;
 	s_inv_dirty = true;
 	s_inv_mark[0] = s_inv_mark[1] = 0;
@@ -1026,6 +1031,26 @@ static void inventory_use(int item, int mark0, int mark1)
 	}
 }
 
+// Examine on Mary's letter or photo puts its picture over the item screen, as the PC's item menu
+// does: the letter (0x471590 case 9) loads data/pic/etc/p_letterm.tex with item message 0xcf, or once
+// flag 626 is set (the third Eddie scene, FLAGW_608 |= 0x40000) the blank p_letterm_w with 0xd0, and
+// shows it with the message until that is closed (0x472c80, EvSubMessage 0x4a1e40); the photo's
+// close-up is data/pic/item/x_mary_p.tex (0x46a850, drawn by 0x46c300) under its own text.
+static bool inv_picture(int item)
+{
+	const char* name = item == 20 ? "item_x_mary_p" :
+	                   item == 21 ? (ev_flag(626) ? "etc_p_letterm_w" : "etc_p_letterm") : NULL;
+	s_inv_pic = name && host_picture(name);
+	return s_inv_pic;
+}
+
+static void inv_picture_close(void)
+{
+	if (s_inv_pic)
+		host_picture(NULL);
+	s_inv_pic = false;
+}
+
 static bool inventory_update(u32 down)
 {
 	if (!s_inv_open) {
@@ -1038,6 +1063,16 @@ static bool inventory_update(u32 down)
 			s_inv_dirty = true;
 		}
 		return false;
+	}
+	if (s_inv_pic) {
+		// the picture's text is up: A, B or X closes it and the item screen comes back (0x472c80)
+		if (down & (KEY_A | KEY_B | KEY_X | KEY_Y)) {
+			inv_picture_close();
+			s_inv_examined = 0;
+			sfx_play(SFX_MENU_CANCEL, 1.0f, 0.0f);
+			s_inv_dirty = true;
+		}
+		return true;
 	}
 	int items[64];
 	int n = inv_list(items, 64);
@@ -1085,7 +1120,9 @@ static bool inventory_update(u32 down)
 		// the item's text under its model on the top screen (port/UI.md); the item screen stays
 		prog_score_examine(items[s_inv_sel]);
 		s_inv_examined = items[s_inv_sel];
+		inv_picture(s_inv_examined);
 		sfx_play(SFX_MENU_OK, 1.0f, 0.0f);
+		s_inv_dirty = true;
 	}
 	if (n && (down & KEY_R)) {
 		// "Combine" (PC item screen 0x46a790): R marks up to two items, A then uses them together
@@ -1160,6 +1197,82 @@ static int inv_current(void)
 	return n ? items[s_inv_sel < n ? s_inv_sel : n - 1] : 0;
 }
 
+// The PC item menu's icons (0x475db0): item i's is cut from data/pic/etc/itemmenu2.tex (the pack's
+// ui/itemicons.t3x, 1024x1024) at the rectangle of the entry whose item is i in the 79 ints at
+// 0x7f65c0: x0, y, x1 from the three shorts per entry at 0x7f63e0, 127 high. The item screen shows
+// one in place of a model for the items that have none and for Mary's photo and letter, which
+// change during the game (inv_icon_only; 3DS-only, port/UI.md "The item screen").
+static const struct { u8 item; s16 x0, y, x1; } s_icons[] = {
+	{ 12, 20, 0, 97 }, { 6, 123, 0, 225 }, { 8, 236, 0, 338 }, { 14, 363, 0, 436 }, { 15, 460, 0, 564 },
+	{ 16, 570, 0, 680 }, { 4, 700, 0, 770 }, { 24, 790, 0, 868 }, { 13, 900, 0, 954 },
+	{ 5, 26, 128, 100 }, { 7, 120, 128, 214 }, { 9, 214, 128, 311 }, { 65, 330, 128, 422 }, { 20, 435, 128, 527 },
+	{ 18, 560, 128, 604 }, { 70, 640, 128, 722 }, { 57, 745, 128, 808 }, { 56, 825, 128, 900 }, { 55, 937, 128, 981 },
+	{ 51, 24, 256, 96 }, { 52, 118, 256, 185 }, { 50, 208, 256, 286 }, { 60, 298, 256, 386 }, { 61, 397, 256, 480 },
+	{ 59, 490, 256, 578 }, { 68, 586, 256, 690 }, { 67, 696, 256, 787 }, { 69, 794, 256, 900 }, { 64, 922, 256, 992 },
+	{ 19, 12, 384, 112 }, { 66, 137, 384, 196 }, { 27, 220, 384, 304 }, { 44, 323, 384, 414 }, { 43, 424, 384, 515 },
+	{ 48, 535, 384, 616 }, { 46, 633, 384, 728 }, { 38, 738, 384, 826 }, { 40, 840, 384, 935 },
+	{ 28, 26, 512, 104 }, { 29, 120, 512, 215 }, { 37, 224, 512, 318 }, { 30, 330, 512, 420 }, { 45, 425, 512, 517 },
+	{ 33, 520, 512, 613 }, { 42, 618, 512, 708 }, { 47, 712, 512, 822 }, { 26, 828, 512, 918 },
+	{ 39, 12, 640, 101 }, { 31, 122, 640, 195 }, { 32, 218, 640, 307 }, { 35, 323, 640, 390 }, { 36, 425, 640, 500 },
+	{ 34, 526, 640, 599 }, { 41, 616, 640, 708 }, { 71, 836, 640, 904 }, { 76, 938, 640, 980 },
+	{ 63, 28, 768, 96 }, { 74, 121, 768, 195 }, { 75, 216, 768, 292 }, { 54, 312, 768, 376 }, { 53, 394, 768, 475 },
+	{ 1, 506, 768, 565 }, { 49, 590, 768, 690 }, { 21, 712, 768, 805 }, { 3, 824, 768, 904 }, { 25, 916, 768, 1001 },
+	{ 77, 24, 896, 100 }, { 72, 138, 896, 180 }, { 73, 214, 896, 264 }, { 2, 300, 896, 404 }, { 62, 424, 896, 500 },
+	{ 58, 522, 896, 598 }, { 23, 618, 896, 708 }, { 22, 724, 896, 820 }, { 78, 843, 896, 898 },
+};
+// Born From a Wish (gChapterID 1) has its own sheet, data/pic/add/itemmenux.tex (0x475d20; the pack's
+// ui/itemicons_wish.t3x, 512x512), cut by 0x475fa0 with the 12 items at 0x7f6748 and their
+// rectangles at 0x7f6700.
+static const struct { u8 item; s16 x0, y, x1; } s_icons_wish[] = {
+	{ 84, 10, 0, 92 }, { 11, 121, 0, 189 }, { 10, 210, 0, 295 }, { 17, 310, 0, 400 }, { 79, 424, 0, 495 },
+	{ 81, 14, 128, 81 }, { 80, 117, 128, 184 }, { 83, 210, 128, 295 }, { 82, 320, 128, 388 }, { 2, 412, 128, 511 },
+	{ 1, 11, 256, 81 }, { 85, 138, 256, 171 },
+};
+static C3D_Tex s_icon_tex[2];    // James' sheet, Born From a Wish's
+static int s_icon_state[2];      // 0 not tried, 1 loaded, -1 missing (a pack from before the icons)
+
+static bool inv_icon_only(int item) { return item == 20 || item == 21; }
+
+static void draw_item_icon(int item)
+{
+	int sheet = prog_chapter() == 1;
+	const s16* r = NULL;
+	if (sheet) {
+		for (size_t i = 0; i < sizeof s_icons_wish / sizeof s_icons_wish[0]; i++)
+			if (s_icons_wish[i].item == item)
+				r = &s_icons_wish[i].x0;
+	} else {
+		for (size_t i = 0; i < sizeof s_icons / sizeof s_icons[0]; i++)
+			if (s_icons[i].item == item)
+				r = &s_icons[i].x0;
+	}
+	if (!r)
+		return;
+	if (!s_icon_state[sheet]) {
+		s_icon_state[sheet] = -1;
+		FILE* f = fopen(sheet ? PACK_DIR "/ui/itemicons_wish.t3x" : PACK_DIR "/ui/itemicons.t3x", "rb");
+		if (f) {
+			Tex3DS_Texture t = Tex3DS_TextureImportStdio(f, &s_icon_tex[sheet], NULL, false);
+			fclose(f);
+			if (t) {
+				Tex3DS_TextureFree(t);
+				C3D_TexSetFilter(&s_icon_tex[sheet], GPU_LINEAR, GPU_LINEAR);
+				s_icon_state[sheet] = 1;
+			}
+		}
+	}
+	if (s_icon_state[sheet] != 1)
+		return;
+	// the model's place (120..280 x 4..164), the icon as big as fits it; 127 high, as both cut them
+	float size = sheet ? 512.0f : 1024.0f;
+	float w = (float)(r[2] - r[0]), h = 127.0f;
+	float k = 150.0f / (w > h ? w : h), hw = w * k * 0.5f, hh = h * k * 0.5f, cx = 200.0f, cy = 84.0f;
+	float u0 = r[0] / size, u1 = r[2] / size, v0 = r[1] / size, v1 = (r[1] + 127) / size;
+	MapVert v[6] = { { cx - hw, cy - hh, u0, v0 }, { cx + hw, cy - hh, u1, v0 }, { cx + hw, cy + hh, u1, v1 },
+	                 { cx - hw, cy - hh, u0, v0 }, { cx + hw, cy + hh, u1, v1 }, { cx - hw, cy + hh, u0, v1 } };
+	ui_draw(&s_icon_tex[sheet], v, 6, 0xffffffff);
+}
+
 // The item screen's top half (port/UI.md): the chosen item's model turning over the dimmed room
 // (drawn into its own texture before the frame, s_inv_tex), its name and count, and its text once
 // examined.
@@ -1172,10 +1285,37 @@ static void inventory_draw_top(void)
 		font_text(FONT_BIG, 256, 256, tr("No items"), FONT_CENTER, 0x808080ff, 0x808080ff);
 		return;
 	}
-	if (s_inv_tex) {
+	if (s_inv_pic && s_inv_examined == it) {
+		// the letter's or the photo's picture (draw_picture, under this): its text in a dark band
+		const char* d = it == 21 ? ev_item_message(ev_flag(626) ? 0xd0 : 0xcf) : ev_item_desc(it);
+		char text[1024];
+		snprintf(text, sizeof text, "%s", d ? d : "");
+		int lines = 1;
+		for (char* c = text; *c; c++)
+			if (*c == '\f' || *c == '\n')
+				*c = '\n', lines++;
+		// the band holds every line with pad pixels above and below, in screen pixels: font_text puts
+		// the PC's row y at 120 + (y + 1 - 256) * 0.46875 (font.c put_glyph) and steps the big
+		// font's cell height a line
+		const float pad = 6.0f;
+		float block = (float)lines * font_line_px(FONT_BIG);
+		float top = 240.0f - pad - block - pad;
+		if (top < 0.0f)
+			top = 0.0f;
+		float y = (top + pad - 120.0f) / 0.46875f + 255.0f;     // the first line's PC row
+		MapVert band[6] = { { 0, top, 0, 0 }, { 400, top, 0, 0 }, { 400, 240, 0, 0 },
+		                    { 0, top, 0, 0 }, { 400, 240, 0, 0 }, { 0, 240, 0, 0 } };
+		ui_draw(NULL, band, 6, 0x000000a0);
+		font_text(FONT_BIG, 257.6f, y + 2.1f, text, FONT_CENTER, 0x000000c0, 0x000000c0);
+		font_text(FONT_BIG, 256, y, text, FONT_CENTER, 0xc8c8c8ff, 0xc8c8c8ff);
+		return;
+	}
+	if (s_inv_tex && !inv_icon_only(it)) {
 		MapVert v[6] = { { 120, 4, 0, 0 }, { 280, 4, 1, 0 }, { 280, 164, 1, 1 },
 		                 { 120, 4, 0, 0 }, { 280, 164, 1, 1 }, { 120, 164, 0, 1 } };
 		ui_draw(s_inv_tex, v, 6, 0xffffffff);
+	} else {
+		draw_item_icon(it);
 	}
 	u32 white, yellow, dummy;
 	font_pc_color(0, &white, &dummy);
@@ -1283,7 +1423,9 @@ typedef struct {
 	u8 place;                        // version 6: the save point (m_card_x_msg_e.mes place name)
 	u8 weapon;                       // the weapon in hand (0x1f7d409): 0 not saved (older files),
 	                                 // 0xff bare hands, else its item
-	u8 pad[2];
+	u8 seen;                         // the play page's parts shown so far (touchui.h TOUI_SEEN_*,
+	                                 // 3DS-only); 0 in files from before it (once a pad byte)
+	u8 pad;
 	float boat[2];                   // version 7: the boat stage's time and top speed (prog_boat_get)
 } SaveFile;
 
@@ -1327,6 +1469,7 @@ static bool save_game(void)
 	enemy_killed_get(sv.killed);
 	sv.hp = combat_hp();
 	sv.weapon = combat_weapon_item() ? (u8)combat_weapon_item() : 0xff;
+	sv.seen = touchui_seen();
 	FILE* f = slot_open(s_slot, "wb");
 	if (!f)
 		return false;
@@ -4008,7 +4151,12 @@ static void new_game(void)
 	s_radio_stage = -1;
 	combat_reset();
 	enemy_killed_reset();
+	touchui_seen_set(TOUI_SEEN_SAVED);     // the play page starts with the map alone
 	prog_new_game(s_riddle, s_action);     // FlagInit: difficulty flags, puzzle answers
+	// ItemInit (0x49e980, run after FlagInit): James starts with the photo of Mary (item 20, its bit
+	// set directly) and her letter (ItemGet(0x15)); ItemGet's case 0x14 / 0x15 counts neither.
+	ev_give_item(20, 1);
+	ev_give_item(21, 1);
 	memset(&s_warp, 0, sizeof s_warp);
 	s_warp.kind = EV_WARP;
 	s_warp.stage = 2;
@@ -4035,6 +4183,7 @@ static void new_game_wish(void)
 	s_radio_stage = -1;
 	combat_reset();
 	enemy_killed_reset();
+	touchui_seen_set(TOUI_SEEN_SAVED);
 	prog_new_game_wish(s_riddle, s_action);
 	memset(&s_warp, 0, sizeof s_warp);
 	s_warp.kind = EV_WARP;
@@ -4124,6 +4273,9 @@ static void draw_title(const C3D_Mtx* ortho, float brightness)
 
 static int s_title_sub;          // the title's level screens (defined with them below)
 
+// A save into the game: its flags, items and program state, then a warp to its room.
+static void continue_from(const SaveFile* save);
+
 // Returns false to exit the app.
 static bool continue_game(void)
 {
@@ -4139,6 +4291,13 @@ static bool continue_game(void)
 		consoleClear();
 		return true;
 	}
+	continue_from(&sv);
+	return true;
+}
+
+static void continue_from(const SaveFile* save)
+{
+	const SaveFile sv = *save;
 	prog_abort();
 	ev_reset();
 	radio_stop();
@@ -4159,6 +4318,7 @@ static bool continue_game(void)
 	if (sv.weapon)
 		combat_restore_weapon(sv.weapon == 0xff ? 0 : sv.weapon);
 	}
+	touchui_seen_set(sv.seen);           // an older file's 0: taken from what James has (touchui.h)
 	memset(&s_warp, 0, sizeof s_warp);
 	s_warp.kind = EV_WARP;
 	s_warp.stage = sv.stage;
@@ -4171,7 +4331,136 @@ static bool continue_game(void)
 	s_state = ST_GAME;
 	s_fade = 1.0f;
 	consoleClear();
+}
+
+// ---------------------------------------------------------------- the Cheats tab (the port's own)
+//
+// For testing (port/UI.md "Cheats"): the tab shows once the code is entered on the title menu (Up,
+// Up, Down, Down, Left, Right, Left, Right, B, A), with the dog key's jingle (17008). Give All
+// Weapons, a story point to start from (cheatsaves.h, the playtest chain's saves) and the ending to
+// aim for. Items given here also tick the flag of the event that hands them out in the story, so the
+// pickup is gone, as when James took it there (the event's sets_flag, pack/events/stage_NN.json).
+
+#define SFX_CHEATS 17008         // sddata040, the dog key's pickup jingle
+
+typedef struct { u8 item; u16 taken; } CheatItem;   // taken: the event's flag, 0 none
+
+// James' weapons: the plank comes with the first Lying Figure (s05_first_monster_start, no pickup
+// of its own), the handgun 0x5a1e80's event (stage 8, flag 66), the shotgun (stage 19, 185), the
+// rifle (stage 31, 277), the steel pipe (stage 14, 168), the great knife (stage 34, 316), the
+// chainsaw (stage 4, 38) and the hyper spray (stage 2, 632).
+static const CheatItem CHEAT_WEAPONS_JAMES[] = {
+	{ 13, 0 }, { 4, 66 }, { 6, 185 }, { 8, 277 }, { 14, 168 }, { 15, 316 }, { 16, 38 }, { 12, 632 },
+};
+static const u8 CHEAT_AMMO_JAMES[] = { 5, 7, 9 };    // handgun bullets, shotgun shells, rifle shells
+// Maria's (Born From a Wish): the revolver and the knife, the revolver's bullets
+static const CheatItem CHEAT_WEAPONS_MARIA[] = { { 10, 0 }, { 17, 0 } };
+
+static void cheat_give(const CheatItem* it)
+{
+	if (!ev_have_item(it->item))
+		ev_give_item(it->item, 1);
+	if (it->taken)
+		ev_flag_set(it->taken, true);
+}
+
+static void cheat_weapons(void)
+{
+	bool maria = prog_chapter() == 1;
+	const CheatItem* w = maria ? CHEAT_WEAPONS_MARIA : CHEAT_WEAPONS_JAMES;
+	int n = maria ? (int)(sizeof CHEAT_WEAPONS_MARIA / sizeof *w) : (int)(sizeof CHEAT_WEAPONS_JAMES / sizeof *w);
+	for (int i = 0; i < n; i++)
+		cheat_give(&w[i]);
+	// four pickups' worth of each ammo (ItemGet's amount, with Bullet Adjust)
+	if (maria)
+		ev_give_item(11, 4 * ev_item_get_amount(11));
+	else
+		for (size_t i = 0; i < sizeof CHEAT_AMMO_JAMES; i++)
+			ev_give_item(CHEAT_AMMO_JAMES[i], 4 * ev_item_get_amount(CHEAT_AMMO_JAMES[i]));
+}
+
+// The endings' conditions. Leave, Maria and In Water: the hotel's last door takes the ending
+// (prog_cheat_ending, s44_ending_decision). Rebirth: the White Chrism (stage 10, flag 116), the Book
+// of Lost Memories (stage 14, 45), the Book of the Crimson Ceremony (stage 45, 499) and the Obsidian
+// Goblet (stage 28, 264), which make the door take it on the PC too. Dog: the dog key (stage 14, 515)
+// and flag 11, which lets it turn in the door of 312 in the other hotel (stage 46 event 8). UFO: the
+// blue gem (stage 2, 724) and flags 725 and 726, the hospital's and the lake's uses (stage 22 event
+// 24, stage 38 event 11), so the third, in 312 (stage 42 event 21), ends the game.
+static const CheatItem CHEAT_REBIRTH[] = { { 76, 116 }, { 74, 45 }, { 75, 499 }, { 77, 264 } };
+
+static void cheat_ending(int e)
+{
+	prog_cheat_ending_set(e);
+	if (e == CHEAT_END_REBIRTH)
+		for (size_t i = 0; i < sizeof CHEAT_REBIRTH / sizeof *CHEAT_REBIRTH; i++)
+			cheat_give(&CHEAT_REBIRTH[i]);
+	if (e == CHEAT_END_DOG) {
+		const CheatItem key = { 25, 515 };
+		cheat_give(&key);
+		ev_flag_set(11, true);
+	}
+	if (e == CHEAT_END_UFO) {
+		const CheatItem gem = { 78, 724 };
+		cheat_give(&gem);
+		ev_flag_set(725, true);
+		ev_flag_set(726, true);
+	}
+}
+
+static int s_cheat_load = -1;    // a story point chosen on the Cheats tab, loaded once the title fades
+
+static void cheat_action(int what, int arg)
+{
+	if (what == CHEAT_WEAPONS)
+		cheat_weapons();
+	else if (what == CHEAT_ENDING)
+		cheat_ending(arg);
+	else if (what == CHEAT_LOAD && arg >= 0 && arg < cheat_save_count)
+		s_cheat_load = arg;
+}
+
+// The chosen story point into the game (title_go, once the title has faded out).
+static bool cheat_load_now(int i)
+{
+	static SaveFile sv;
+	if (i < 0 || i >= cheat_save_count || cheat_save_size != sizeof sv)
+		return false;                    // made with another save layout: run tools/cheat_saves.py
+	memset(&sv, 0, sizeof sv);
+	for (int k = 0; k < cheat_saves[i].n; k++)
+		((u8*)&sv)[cheat_saves[i].bytes[k].off] = cheat_saves[i].bytes[k].value;
+	continue_from(&sv);
 	return true;
+}
+
+// The code on the title menu. The D-Pad (or the Circle Pad) still moves the menu as it goes; once
+// the eight directions are in, the code's B and A are kept from the menu.
+static const u32 KONAMI[10] = { KEY_DUP, KEY_DUP, KEY_DDOWN, KEY_DDOWN, KEY_DLEFT, KEY_DRIGHT, KEY_DLEFT,
+                                KEY_DRIGHT, KEY_B, KEY_A };
+static int s_konami;
+
+static void options_unlock_cheats(void);
+
+static u32 konami_filter(u32 down)
+{
+	u32 k = down & (KEY_A | KEY_B | KEY_X | KEY_Y | KEY_L | KEY_R | KEY_ZL | KEY_ZR | KEY_START | KEY_SELECT |
+	                KEY_DUP | KEY_DDOWN | KEY_DLEFT | KEY_DRIGHT);
+	if (down & KEY_CPAD_UP) k |= KEY_DUP;
+	if (down & KEY_CPAD_DOWN) k |= KEY_DDOWN;
+	if (down & KEY_CPAD_LEFT) k |= KEY_DLEFT;
+	if (down & KEY_CPAD_RIGHT) k |= KEY_DRIGHT;
+	if (!k)
+		return down;
+	if (k == KONAMI[s_konami]) {
+		if (++s_konami > 8)
+			down &= ~(KEY_A | KEY_B);
+		if (s_konami == 10) {
+			s_konami = 0;
+			options_unlock_cheats();
+		}
+	} else {
+		s_konami = k == KEY_DUP ? (s_konami == 2 ? 2 : 1) : 0;   // Up starts it over
+	}
+	return down;
 }
 
 #define OPTIONS_PATH PACK_DIR "/options.txt"
@@ -4195,7 +4484,7 @@ static void options_apply(void)
 	s_opt.lang = (u8)ev_set_language(s_opt.lang);   // English when the pack lacks the language
 	ev_set_bullet_adjust(s_opt.bullet);
 	combat_set_options(s_hold_stomp, s_swap_attack);
-	combat_set_infinite_ammo(s_opt.inf_ammo);
+	combat_set_infinite_ammo(s_opt.inf_ammo); combat_set_never_die(s_opt.never_die);
 	move_set_infinite_stamina(s_opt.inf_stamina);
 	sh2cam_set_ps2_speed(s_ps2_camera);
 	demo_set_reduce_fov(s_cutscene_fov);
@@ -4231,8 +4520,18 @@ static void options_open(void)
 {
 	u8 clear[3];
 	prog_clear_get(clear);
-	OptHost host = { opt_changed, opt_keep, clear[2] != 0 };   // 0x1dbeb85: games cleared
+	OptHost host = { opt_changed, opt_keep, clear[2] != 0,     // 0x1dbeb85: games cleared
+	                 s_state == ST_GAME, prog_chapter() == 1, prog_cheat_ending(), cheat_action };
 	optmenu_open(&s_opt, &host);
+}
+
+static void options_unlock_cheats(void)
+{
+	sfx_play(SFX_CHEATS, 1.0f, 0.0f);
+	if (!s_opt.cheats) {
+		s_opt.cheats = 1;
+		opt_save(&s_opt, OPTIONS_PATH);
+	}
 }
 
 // The title entry being started (0 new game, 1 Born From a Wish, 2 continue) while the title fades
@@ -4249,7 +4548,11 @@ static void title_go(void)
 		new_game();
 	else if (what == 1)
 		new_game_wish();
-	else if (!continue_game())
+	else if (what == 3) {
+		int i = s_cheat_load;
+		s_cheat_load = -1;
+		cheat_load_now(i);
+	} else if (!continue_game())
 		printf("\x1b[25;9HNo save file yet.        ");
 }
 
@@ -4351,8 +4654,11 @@ static bool title_update(u32 down, float dt)
 		return true;
 	}
 	if (optmenu_active()) {
-		if (!optmenu_update(down))
+		if (!optmenu_update(down)) {
 			consoleClear();
+			if (s_cheat_load >= 0)
+				title_start(3);              // a story point (the Cheats tab)
+		}
 		return true;
 	}
 	// the first run (setup.c): once the start-up screens are over, before the title menu
@@ -4373,6 +4679,8 @@ static bool title_update(u32 down, float dt)
 	// the PC's title screens (titlemenu.c): the menu, the scenarios, the levels, the movies
 	int action = s_action, riddle = s_riddle;
 	const char* movie = NULL;
+	if (!titlemenu_booting())
+		down = konami_filter(down);
 	switch (titlemenu_update(down, dt, &action, &riddle, &movie)) {
 	case TM_LOAD:
 		sfx_play(SFX_MENU_OK, 1.0f, 0.0f);
@@ -4572,6 +4880,14 @@ static bool pause_update(u32 down)
 	}
 	if (optmenu_active()) {
 		if (!optmenu_update(down)) {
+			if (s_cheat_load >= 0) {
+				// a story point (the Cheats tab): over the title's fade, as a load from the pause menu
+				s_paused = false;
+				pausemenu_close();
+				enter_title();
+				title_start(3);
+				return true;
+			}
 			s_pause_dirty = true;            // back on the pause menu
 			pausemenu_open(pause_can_save());
 		}
@@ -5972,7 +6288,7 @@ int main(void)
 		room_tex_reap();                 // textures room_tex_refine and chr_refine swapped out last frame
 		chr_reap();
 		// the item screen's model goes into its own texture first (itemview_render switches targets)
-		s_inv_tex = s_inv_open && s_state == ST_GAME ?
+		s_inv_tex = s_inv_open && s_state == ST_GAME && !inv_icon_only(inv_current()) ?
 		            itemview_render(inv_current(), (float)(svcGetSystemTick() - s_inv_tick) / (float)SYSCLOCK_ARM11 * 0.9f) :
 		            NULL;
 		u32 clear = s_cam.mode == CAM_PLAYER ? ((u32)s_env.clear_rgb[0] << 24 | (u32)s_env.clear_rgb[1] << 16 |

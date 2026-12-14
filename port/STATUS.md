@@ -167,7 +167,8 @@ PC's 512 px, mipmaps), `area.idx`; `chr/<folder>/<model>.s3c` + `.s3a` + `tex/`;
 - A first run (`setup.c`, 3DS-only): after the logos, once, Camera and then Control Type side by side
   with their drawings; Control Type is skipped after Behind. The touch screen in the PC front end's look (`touchui.c`): grain, the red selection
   band, button prompts that show the bound button. The play page: the mini map with zoom, condition,
-  the weapon (tap: next weapon), the healing items as quick slots. Messages and subtitles on top
+  the weapon (tap: next weapon), the healing items as quick slots, each part shown from the first
+  time James needs it (3DS-only, `UI.md` "The play page"). Messages and subtitles on top
   by default. The debug page sits behind SELECT twice.
 
 ### Platform and performance
@@ -303,6 +304,15 @@ Ordered by weight. Each line names where the work starts.
 
 ### 3. PC logic not ported or approximated
 
+- The item screen's icons (`main.c` draw_item_icon): the PC's item menu draws an item's 2D icon in
+  its list; the port shows it in the model's place for items without a model and for Mary's photo
+  and letter, whose pictures change during the game. Where the PC's own menu takes a 3D model from
+  is not traced (ITEM_KINDS 0x892640 is read only by the pickup code).
+- The item screen's models of the clock key and the two eggs (`stagemodels.py` ITEM_MODEL_BY_NAME):
+  their ITEM_KINDS kinds (0x41f, 0) are no menu model's, so they take the menu model of their name
+  (x_keyclock, x_eggrust, x_eggred), which no item's kind names. Where the PC's item menu takes its
+  model from is not traced: ITEM_KINDS (0x892640) is read only by the pickup code (0x4a1f10,
+  0x4a1fb0).
 - Controls (`move.c`, `combat.c`, `main.c`): the arms' aim pitch and the shotgun's three aim heights
   (0x535a90); the swing lunges (0x558830 per-frame speeds) and the combo window (0x544ac0);
   0x1fba908/0x1fba904 bit 0x40 freeing the gait mid-attack (the port keeps it for the whole attack);
@@ -329,6 +339,10 @@ Ordered by weight. Each line names where the work starts.
   seen from the camera, which catches his outline, and a soft red haze behind him (`roomfx.c`
   `roomfx_glow`, one additive quad that the bars, walls and fog cut). Both only while he stands
   there.
+- The Cheats tab (`UI.md` "Cheats": the Konami code, Infinite Ammo, Never Die, Give All Weapons,
+  Story Point, Ending) is the port's own, for testing. Its ending choice overrides the result of
+  `s44_ending_decision` (0x576660) rather than steering the scores it reads, and its story points are
+  the playtest chain's saves (`tools/cheat_saves.py`), to be made again when the save layout changes.
 - Getting James out of a place he can't leave (`main.c` `unstick_update`) is the port's own. The
   autotest's stuck scan still finds 4 at the worst frame time (ma41, and three in ca12 and ps149
   that start inside solid blocks).
@@ -489,7 +503,24 @@ around the boat are not.
 
 ### 5. Smaller things
 
-- An item with no 3D model shows nothing on the item screen (no picture fallback).
+- The item screen shows the PC item menu's 2D icon (itemmenu2.tex, cut by the table at 0x7f65c0 /
+  0x7f63e0 as 0x475db0 does) where an item has no 3D model, and always for Mary's photo and letter
+  (3DS-only, section 3). Six items have no menu model in the game data: the photo of Mary (20, kind
+  0x70c), Laura's letter (22), Angela's knife (24) and the dog, examination room and room 204 keys
+  (25, 33, 44); all six have icons. The DC dropped the model table entries of the plank, the radio,
+  the piece of hair, Mary's letter, the old bronze key and the revolver; the converter finds those
+  by the kind each model file names (`stagemodels.py`). A pack built before 2026-12-07 has neither
+  those models nor the icons. Born From a Wish uses its own sheet (itemmenux.tex, 0x475fa0's table at
+  0x7f6748 / 0x7f6700).
+- Examine shows a picture for Mary's letter (p_letterm, blank p_letterm_w after flag 626, with item
+  message 0xcf / 0xd0) and photo (pic/item/x_mary_p) as the PC's item menu does (0x471590 case 9,
+  0x46a850); the PC's close-ups of the other items (the keys, coins, rings and tablets in 0x46a850,
+  Laura's letter, the books and the birthday card in case 9) still show only their text.
+- Item models on the item screen drew black on a console after their first frame (2026-12-07):
+  citro3d writes a light environment's registers only when it changed, not when it is bound again,
+  so from the second frame the model was lit by what the room's character lights had left.
+  `itemview.c` now marks its environment to be written on every draw; Azahar never showed the black,
+  so this still needs a console check.
 - No PC stop animations; stopping is a speed ramp-down.
 - The text console shows for a moment at boot before the touch screen starts.
 - The EE packs are tested only on a synthetic copy built in the packs' layout, never on the real packs.

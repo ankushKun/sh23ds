@@ -816,10 +816,17 @@ bool map_mini(const MapPlayer* p, MapDrawFn fn, float x0, float y0, float x1, fl
 			float x = code_x(mk->code), y = code_y(mk->code);
 			float w = (mk->rect[2] - mk->rect[0]) * 0.5f, h = (mk->rect[3] - mk->rect[1]) * 0.5f;
 			float a0 = PX(x), b0 = PY(y), a1 = PX(x + w), b1 = PY(y + h);
-			if (a1 < x0 || a0 > x1 || b1 < y0 || b0 > y1)
+			if (a1 <= x0 || a0 >= x1 || b1 <= y0 || b0 >= y1 || a1 <= a0 || b1 <= b0)
 				continue;
 			float u0 = mk->rect[0] / (float)s_mark.width, v0 = mk->rect[1] / (float)s_mark.height;
 			float u1 = mk->rect[2] / (float)s_mark.width, v1 = mk->rect[3] / (float)s_mark.height;
+			// cut to the rectangle as the map's picture is (3DS-only: the PC's map screen has no such
+			// window), the texture cut by the same share, so a mark at the edge doesn't spill out
+			float du = (u1 - u0) / (a1 - a0), dv = (v1 - v0) / (b1 - b0);
+			if (a0 < x0) u0 += (x0 - a0) * du, a0 = x0;
+			if (a1 > x1) u1 -= (a1 - x1) * du, a1 = x1;
+			if (b0 < y0) v0 += (y0 - b0) * dv, b0 = y0;
+			if (b1 > y1) v1 -= (b1 - y1) * dv, b1 = y1;
 			v[0] = (MapVert){ a0, b0, u0, v0 }, v[1] = (MapVert){ a1, b0, u1, v0 }, v[2] = (MapVert){ a1, b1, u1, v1 };
 			v[3] = v[0], v[4] = v[2], v[5] = (MapVert){ a0, b1, u0, v1 };
 			fn(&s_mark, v, 6, 0xffffffff);
