@@ -40,7 +40,7 @@ const browser = await puppeteer.launch({
 	executablePath: process.env.CHROME || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
 	headless: true,
 	// the deployed page's analytics host doesn't resolve, so test runs stay out of the site's numbers
-	args: ['--no-first-run', '--no-default-browser-check', ...(url ? ['--host-resolver-rules=MAP pog.ankushkun.com ~NOTFOUND'] : [])],
+	args: ['--no-first-run', '--no-default-browser-check', ...(url ? ['--host-resolver-rules=MAP api.ankushkun.com ~NOTFOUND'] : [])],
 });
 let code = 1;
 try {
