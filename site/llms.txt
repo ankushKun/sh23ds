@@ -6,7 +6,7 @@ Key facts:
 
 - What it is: a new engine written in C for the 3DS's ARM11 CPU and PICA200 GPU, ported function by function from the PC executable. It is not an emulator and not the 2024 remake.
 - Consoles: New Nintendo 3DS, New 3DS XL and New 2DS XL at full settings; original 3DS, 3DS XL and 2DS with a lighter profile aimed at 30 fps.
-- Requirements: Luma3DS custom firmware, 3dsDL (https://ankush.one/3dsDL/), FBI or the Homebrew Launcher, 2 GB on the SD card, and the PC release of Silent Hill 2: Director's Cut (sh2pc.exe MD5 f3f5360298b6d0f6f2e09cf24a0925d1, or a copy changed only where the packer doesn't read, such as a no-CD exe). The v1.0 PC release isn't supported.
+- Requirements: Luma3DS custom firmware, 3dsDL (https://ankushkun.com/3dsDL/), FBI or the Homebrew Launcher, 2 GB on the SD card, and the PC release of Silent Hill 2: Director's Cut (sh2pc.exe MD5 f3f5360298b6d0f6f2e09cf24a0925d1, or a copy changed only where the packer doesn't read, such as a no-CD exe). The v1.0 PC release isn't supported.
 - Content: all 17 areas, every puzzle and boss, all six endings, New Game+, Born From a Wish, all 128 in-engine cutscenes and the FMVs, the PC camera, lighting, fog and flashlight, and music and sound from the game's own archives.
 - Two screens: the game on the top screen; the map, items and memos on the touch screen.
 - Game data: the packer runs in a desktop browser (Pyodide and ffmpeg.wasm, nothing uploaded) or in Docker (ghcr.io/ankushkun/sh23ds-packer). It uses Enhanced Edition packs if they are installed.
@@ -16,9 +16,9 @@ Key facts:
 
 ## Pages
 
-- [Home](https://ankush.one/sh23ds/): the one page. The video, the install in three steps with the browser packer built in (Docker as an option), and common questions
-- [Install](https://ankush.one/sh23ds/#install): what you need and the three steps
-- [Packer](https://ankush.one/sh23ds/#pack): builds the SD card data from your game folder in the page; nothing is uploaded
+- [Home](https://ankushkun.com/sh23ds/): the one page. The video, the install in three steps with the browser packer built in (Docker as an option), and common questions
+- [Install](https://ankushkun.com/sh23ds/#install): what you need and the three steps
+- [Packer](https://ankushkun.com/sh23ds/#pack): builds the SD card data from your game folder in the page; nothing is uploaded
 - [Video](https://www.youtube.com/watch?v=l1cs-1I2atc): the install on a real 3DS and the first fifteen minutes of play (14:22)
 
 ## Source and downloads
@@ -40,4 +40,4 @@ Key facts:
 
 - [Silent Hill 2: Enhanced Edition](https://enhanced.townofsilenthill.com/SH2/): the PC fix project whose work the port builds on
 - [3DS Hacks Guide](https://3ds.hacks.guide/): setting up Luma3DS custom firmware
-- [Writing 3DS homebrew in 2026](https://ankush.one/blogs/nintendo-3ds-homebrew/): the author's notes on the toolchain, 3DSX vs CIA and console-only bugs
+- [Writing 3DS homebrew in 2026](https://ankushkun.com/blogs/nintendo-3ds-homebrew/): the author's notes on the toolchain, 3DSX vs CIA and console-only bugs
