@@ -1,6 +1,6 @@
 # Website
 
-The static site published at https://ankush.one/sh23ds/ by `.github/workflows/pages.yml` whenever
+The static site published at https://ankushkun.com/sh23ds/ by `.github/workflows/pages.yml` whenever
 `site/` changes on `main`. There is no build step. To preview it, run `python3 -m http.server -d site`
 and open http://localhost:8000. (`404.html` sets `<base href="/sh23ds/">` for GitHub Pages, so it only
 looks right when the site is served under `/sh23ds/`.)
@@ -17,7 +17,7 @@ looks right when the site is served under `/sh23ds/`.)
 | `assets/shots/` | Screenshots of the port, built by `tools/site/make_shots.py` from captures and the mapping in `tools/site/shots.txt` |
 | `assets/og/` | Social cards (1200 x 630) rendered by `tools/site/render_banner.sh` from `tools/site/banner.html`; the page uses `home.jpg` |
 | `assets/banner.jpg` | The README banner, a copy of `assets/og/home.jpg` |
-| `sitemap.xml` | The page with its images. `https://ankush.one/robots.txt` (the root site) points at it |
+| `sitemap.xml` | The page with its images. `https://ankushkun.com/robots.txt` (the root site) points at it |
 | `llms.txt` | A plain summary and link list for AI assistants and crawlers ([llmstxt.org](https://llmstxt.org)) |
 | `site.webmanifest`, `assets/icon-*.png` | The manifest and the nine squares at 192 and 512 px |
 
@@ -51,10 +51,10 @@ file sizes come from the GitHub API at load time; the tags in the page are what 
 
 ## Analytics
 
-`site.js` starts with the same PostHog setup as the rest of ankush.one: the same project, sent through
+`site.js` starts with the same PostHog setup as the rest of ankushkun.com: the same project, sent through
 the first-party proxy at `p1.ankush.one`, with autocapture, heatmaps, Web Vitals, error capture and
 session replay (console and network calls included). Every event carries `site: "sh23ds"`, and since the
-pages share the ankush.one origin, a visitor keeps one id and one replay session across this site, the
+pages share the ankushkun.com origin, a visitor keeps one id and one replay session across this site, the
 portfolio and the other project pages. Nothing loads on localhost, so previews and the packer's e2e test
 send nothing, or when the browser sends Global Privacy Control.
 
@@ -63,5 +63,5 @@ Custom events go through `window.track(name, props)`: `install_os_changed`, `com
 browser check: the browser's name and the ids of what failed), `packer_folder`, `packer_started`,
 `packer_finished`, `packer_failed` (also sent to error tracking) and `packer_zip_saved` from
 `packer/page.js`. The packer's events carry counts, sizes and the chosen options, never file names or
-contents. What the site sends is listed on https://ankush.one/privacy/, so update that page when adding
+contents. What the site sends is listed on https://ankushkun.com/privacy/, so update that page when adding
 an event.

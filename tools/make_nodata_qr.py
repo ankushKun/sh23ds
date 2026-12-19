@@ -8,7 +8,7 @@ import os
 
 import segno
 
-URL = 'https://ankush.one/sh23ds/install.html'
+URL = 'https://ankushkun.com/sh23ds/install.html'
 OUT = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'port', 'source', 'nodata_qr.h')
 
 qr = segno.make(URL, error='m', boost_error=False)

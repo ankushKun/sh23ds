@@ -3,7 +3,7 @@
 // presses Start and saves the zip through Chrome's download, as the page's button does.
 //
 //   node tools/packer-web/e2e.mjs "<Silent Hill 2 folder>" <download folder> [--only=collision,james] [--best] [--shots=dir]
-//     [--url=https://ankush.one/sh23ds/]   the deployed page instead of site/ (analytics blocked)
+//     [--url=https://ankushkun.com/sh23ds/]   the deployed page instead of site/ (analytics blocked)
 //     [--nosimd]     ffmpeg's build without WebAssembly SIMD (?simd=0 in the address), as on a processor without SSE4.1
 //     [--savefile]   the zip written into a picked file (the picker answered with a file in the site's storage,
 //                    which is then downloaded), not built in the storage and saved with the page's button

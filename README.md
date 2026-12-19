@@ -20,9 +20,9 @@
 </p>
 
 <p align="center">
-  <a href="https://ankush.one/sh23ds/"><b>Website</b></a> ·
+  <a href="https://ankushkun.com/sh23ds/"><b>Website</b></a> ·
   <a href="#install">Install</a> ·
-  <a href="https://ankush.one/sh23ds/#pack">Packer</a> ·
+  <a href="https://ankushkun.com/sh23ds/#pack">Packer</a> ·
   <a href="https://github.com/ankushKun/sh23ds/releases/latest">Download</a> ·
   <a href="port/STATUS.md">Status</a> ·
   <a href="#contributing">Contributing</a>
@@ -53,14 +53,14 @@ You need:
 
 Then:
 
-1. Convert your game: open the [packer page](https://ankush.one/sh23ds/#pack) in a desktop browser, choose your `Silent Hill 2` folder and save the zip. Nothing is uploaded. If you'd rather use Docker:
+1. Convert your game: open the [packer page](https://ankushkun.com/sh23ds/#pack) in a desktop browser, choose your `Silent Hill 2` folder and save the zip. Nothing is uploaded. If you'd rather use Docker:
    ```sh
    docker run --rm -v "/path/to/Silent Hill 2:/game:ro" -v "$PWD/sd:/out" ghcr.io/ankushkun/sh23ds-packer
    ```
    Either way you get a `3ds` folder. [More packer options](tools/packer/README.md).
 2. Copy the `3ds` folder to the root of the SD card. The game data ends up in `sdmc:/3ds/sh23ds/`.
 3. Dump the DSP firmware once with [DSP1](https://github.com/zoogie/DSP1/releases), or the game has no sound.
-4. Install `sh23ds.cia` from the [latest release](https://github.com/ankushKun/sh23ds/releases/latest) with FBI, or scan the QR code on the [website](https://ankush.one/sh23ds/#install) with FBI's *Remote Install*.
+4. Install `sh23ds.cia` from the [latest release](https://github.com/ankushKun/sh23ds/releases/latest) with FBI, or scan the QR code on the [website](https://ankushkun.com/sh23ds/#install) with FBI's *Remote Install*.
 
 <details>
 <summary>What the SD card looks like afterwards</summary>
@@ -76,7 +76,7 @@ The CIA is the better choice on a New 3DS: it asks for the 804 MHz clock and the
 
 </details>
 
-If sh23ds starts and can't find its data, it says so: whether the folder is missing, in the wrong place or only half copied, with the steps and a QR code of the [install guide](https://ankush.one/sh23ds/#install).
+If sh23ds starts and can't find its data, it says so: whether the folder is missing, in the wrong place or only half copied, with the steps and a QR code of the [install guide](https://ankushkun.com/sh23ds/#install).
 
 ## Features
 
@@ -181,5 +181,5 @@ This is a fan project, not affiliated with or endorsed by Konami or Nintendo. *S
 <br>
 
 <p align="center">
-  Made by <a href="https://ankush.one">ankushKun</a> · <a href="https://github.com/ankushKun">GitHub</a> · <a href="https://x.com/ankushKun_">X</a>
+  Made by <a href="https://ankushkun.com">ankushKun</a> · <a href="https://github.com/ankushKun">GitHub</a> · <a href="https://x.com/ankushKun_">X</a>
 </p>

@@ -40,8 +40,8 @@ static const char* const s_elsewhere[] = {
 };
 #define ELSEWHERE (int)(sizeof s_elsewhere / sizeof s_elsewhere[0])
 
-#define GUIDE_URL "ankush.one/sh23ds/install.html"
-#define PACKER_URL "ankush.one/sh23ds/packer.html"
+#define GUIDE_URL "ankushkun.com/sh23ds/install.html"
+#define PACKER_URL "ankushkun.com/sh23ds/packer.html"
 
 // The website's colours (site/site.css), 0xRRGGBB
 #define C_TEXT 0xdadada

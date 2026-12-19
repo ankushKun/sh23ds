@@ -1,8 +1,8 @@
 // sh23ds website: the page's script (the 404 loads it too). The page works without it; each feature
 // turns on only when its markup is present. The packer has its own scripts in packer/.
 
-// Analytics: PostHog, in the same project as the rest of ankush.one and through the same first-party
-// proxy (p1.ankush.one). This site shares the ankush.one origin with the others, so a visitor keeps one
+// Analytics: PostHog, in the same project as the rest of ankushkun.com and through the same first-party
+// proxy (p1.ankush.one). This site shares the ankushkun.com origin with the others, so a visitor keeps one
 // id and one replay session across all of them; the `site` property tells the events apart. Nothing
 // loads on localhost or when the browser sends Global Privacy Control; window.track() and
 // window.trackError() are safe to call either way.
